@@ -26,8 +26,9 @@ Run `npm test`, `npm run typecheck`, and `npm run build` before shipping. Use th
 ## Routes and data
 
 - `/` has campaigns, a ticker, brand rail, categories, search, product views, cart, checkout, customer account and lead capture.
-- `/admin` is the role-protected Studio. It publishes campaign, ticker, product, pricing, category, brand, coupon and footer changes using a checked catalog revision.
-- Hold the footer copyright symbol for five seconds to open the Studio sign-in prompt. The direct `/admin` link also uses the verified account and admin role.
+- `/admin` is the password-only meeting preview. Hold the footer settings icon for five seconds to open its password prompt. Publish changes to the browser and open **View storefront preview** to see them.
+- `/admin/live` uses the verified account and admin role. It publishes campaign, ticker, product, pricing, category, brand, coupon and footer changes using a checked catalog revision.
+- Enable the meeting preview by setting the server-only `STUDIO_PREVIEW_CREDENTIAL` to the chosen password, a colon, and a random signing secret of at least 32 characters. Remove the variable and redeploy to disable preview access.
 - In Studio, open **Campaigns** for per-message ticker colors and **Store details** for branch addresses, Google Maps links, hours, social icons, product stock visibility, and Discount Club settings.
 - Shoppers can open the category directory from the hamburger menu or the Women, Men, Kids and Baby row directly below the hero. Parent categories include their descendants. Filters use the current selection to offer sizes, colours and fits, with price bounds and an in-stock option.
 - In Studio, **Categories** adds, moves and hides branches. **Items** can create a custom subcategory right from the selected category, assign departments, and add standard or custom sizes. **Campaigns** can upload an optional MP4 alongside the images and set the ticker speed. Use **Publish changes** to share these settings with shoppers.

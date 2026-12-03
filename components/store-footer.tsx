@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpRight, Map } from 'lucide-react';
+import { ArrowUpRight, Map, Settings } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { Catalog } from '@/lib/model';
 import { defaultClub, emptySocials, mapDirections, storeBranches } from '@/lib/store-settings';
@@ -44,10 +44,10 @@ export default function StoreFooter({catalog, onStudio, onClub, onShop, onBrands
         {footer.email && <a href={`mailto:${footer.email}`}>{footer.email}</a>}
         {footer.phone && <a href={`tel:${footer.phone}`}>{footer.phone}</a>}
       </nav>
-      <div className="footer-copyright"><button className="copyright-hold" type="button" aria-label="Hold for five seconds to open Studio sign-in"
+      <div className="footer-copyright"><button className="copyright-hold" type="button" aria-label="Hold settings for five seconds to open Studio"
         onPointerDown={event=>{ if(event.button===0) beginHold(); }} onPointerUp={cancelHold} onPointerCancel={cancelHold} onPointerLeave={cancelHold}
         onContextMenu={event=>event.preventDefault()} onKeyDown={event=>{ if(event.key===' ' || event.key==='Enter'){event.preventDefault();beginHold();} }}
-        onKeyUp={cancelHold} onBlur={cancelHold}>©</button> ManiKunj</div>
+        onKeyUp={cancelHold} onBlur={cancelHold}><Settings size={17}/></button> © ManiKunj</div>
     </footer>
   </>;
 }

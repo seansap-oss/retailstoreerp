@@ -6,7 +6,7 @@ import { addLead, bagTotals, cloud, clubStatus, getSales, placeSale, request, us
 import { leadSchema, rupees, type ClubStatus, type Item, type Sale, type SaleInput } from '@/lib/model';
 import { orderedBrands, tickerColors } from '@/lib/presentation';
 import { BrandDirectory, BrandMark } from './brand-directory';
-import { AuthForm, Message, Modal, Pwa } from './common';
+import { AuthForm, Message, Modal, Pwa, StudioPreviewForm } from './common';
 import StoreFooter from './store-footer';
 import { defaultClub } from '@/lib/store-settings';
 import { categoryTrail, categoryVisible, departments, sizeOrder, type Department } from '@/lib/categories';
@@ -15,13 +15,13 @@ import { CategoryTree } from './category-tree';
 type Panel = 'product' | 'bag' | 'checkout' | 'account' | 'brands' | 'filters' | 'club' | 'search' | 'studio' | 'categories';
 type Filters = { brand: string; size: string; condition: string; availability: boolean; limit: boolean; color: string; fit: string; min: string; max: string };
 const emptyFilters: Filters = { brand: '', size: '', condition: '', availability: false, limit: false, color: '', fit: '', min: '', max: '' };
-const bagKey = 'manikunj.bag';
-const canCheckout = !cloud || process.env.NEXT_PUBLIC_ENABLE_LIVE_CHECKOUT === 'true';
 const note = (error: unknown) => error instanceof Error ? error.message : 'Please try again.';
 
-export default function Store() {
-  const { value: catalog } = useCatalog();
-  const { session } = useAccess();
+export default function Store({preview = false}: {preview?: boolean}) {
+  const { value: catalog } = useCatalog(false,preview);
+  const { session } = useAccess(preview);
+  const bagKey = preview ? 'manikunj.preview.bag' : 'manikunj.bag';
+  const canCheckout = !preview && (!cloud || process.env.NEXT_PUBLIC_ENABLE_LIVE_CHECKOUT === 'true');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [department, setDepartment] = useState<Department>();
@@ -78,8 +78,8 @@ export default function Store() {
     function handleBack() { modalHistory.current = false; setPanel(undefined); }
     window.addEventListener('popstate', handleBack);
     return () => window.removeEventListener('popstate', handleBack);
-  }, []);
-  useEffect(() => { if (bagReady) localStorage.setItem(bagKey, JSON.stringify(bag)); }, [bag, bagReady]);
+  }, [bagKey]);
+  useEffect(() => { if (bagReady) localStorage.setItem(bagKey, JSON.stringify(bag)); }, [bag, bagReady, bagKey]);
   const quoteKey = JSON.stringify({lines:bag,coupon:coupon.trim(),useReward});
   useEffect(() => {
     if (!cloud || (!coupon.trim() && !useReward) || !bag.length || panel !== 'checkout') return;
@@ -246,10 +246,11 @@ export default function Store() {
     <Pwa/>
     <header className="store-header" id="top">
       <button className="header-action" aria-label="Open shop menu" onClick={() => { setMenuDepartment(department); show('categories'); }}><Menu size={23}/></button>
-      <a className="wordmark" href="/" aria-label="ManiKunj home">ManiKunj</a>
-      <button className="header-action" aria-label="Profile" onClick={() => show('account')}><UserRound size={21}/></button>
+      <a className="wordmark" href={preview ? '/preview' : '/'} aria-label="ManiKunj home">ManiKunj</a>
+      {preview ? <a className="header-action" href="/admin">Studio</a> : <button className="header-action" aria-label="Profile" onClick={() => show('account')}><UserRound size={21}/></button>}
       <button className="header-action header-bag" aria-label={`Bag · ${qty} items`} onClick={() => { setConfirmation(undefined); show('bag'); }}><ShoppingBag size={21}/>{qty > 0 && <b>{qty}</b>}</button>
     </header>
+    {preview && <p className="site-notice">Storefront preview · changes are saved on this browser.</p>}
     <nav aria-label="Shop navigation" className="primary-nav">
       <button onClick={() => { setSort('new'); browse(''); }}>New in</button>
       {roots.filter(entry => ['clothing','footwear'].includes(entry.id)).map(entry => <button key={entry.id} onClick={() => browse(entry.id)}>{entry.name}</button>)}
@@ -367,7 +368,7 @@ export default function Store() {
     {panel === 'search' && <Modal title="Search ManiKunj" onClose={close}><form className="stack" role="search" onSubmit={event => {
       event.preventDefault(); setCategory(''); setDepartment(undefined); setFilters(emptyFilters); close(); goShop();
     }}><label>Search brands, styles or sizes<input autoFocus value={query} placeholder="Try denim or Nike" onChange={event => setQuery(event.target.value)}/></label><button className="button lime">Search <Search size={17}/></button></form></Modal>}
-    {panel === 'studio' && <Modal title="Studio sign-in" onClose={close}><AuthForm onSignedIn={() => location.assign('/admin')}/></Modal>}
+    {panel === 'studio' && <Modal title="Studio sign-in" onClose={close}><StudioPreviewForm/></Modal>}
 
     {panel === 'categories' && <Modal title={departments.find(entry => entry.id === menuDepartment)?.name ?? 'Shop categories'} onClose={close}>
       <nav className="department-switch" aria-label="Departments">
@@ -403,7 +404,7 @@ export default function Store() {
             return <div className="bag-line" key={line.sku}><div><strong>{item?.title ?? line.sku}</strong><p>{size} · {item && rupees(item.price)}</p></div><div className="quantity"><button aria-label="Decrease quantity" onClick={() => changeBag(line.sku,-1)}><Minus size={16}/></button>{line.quantity}<button aria-label="Increase quantity" onClick={() => changeBag(line.sku,1)}><Plus size={16}/></button></div></div>;
           })}
           {summary()}<Message text={totals.error}/><button className="button lime" disabled={!bag.length || !totals.value || !canCheckout} onClick={() => show('checkout')}>Checkout <ArrowRight size={17}/></button>
-          {!canCheckout && <p>Online orders open after the store launches.</p>}
+          {!canCheckout && <p>{preview ? 'Storefront preview · ordering is paused.' : 'Online orders open after the store launches.'}</p>}
         </div> : <form className="stack" onSubmit={async event => {
           event.preventDefault(); const form = new FormData(event.currentTarget); setWorking(true); setMessage('');
           const id = checkoutId || crypto.randomUUID(); setCheckoutId(id);
@@ -433,11 +434,11 @@ export default function Store() {
       <><AuthForm create={signUp}/><button className="text-button" onClick={() => setSignUp(!signUp)}>{signUp ? 'Already have an account? Sign in' : 'Create an account'}</button></>}</Modal>}
     {panel === 'club' && <Modal title="Join the Discount Club" onClose={close}>
       <p className="club-description">Spend {rupees(club.minimum)} on a paid purchase to earn {club.percent}% off your next purchase. Keep using the same email to earn and redeem rewards.{earlyDate && ` Members get early access to configured Christmas offers from ${earlyDate}.`}</p>
-      <form className="stack" onSubmit={async event => {
+      {!preview && <form className="stack" onSubmit={async event => {
         event.preventDefault(); const form = new FormData(event.currentTarget);
         try { await addLead(leadSchema.parse({ name: form.get('name'), email: form.get('email'), phone: form.get('phone'), consent: form.get('consent') === 'on' })); setMessage('You’re on the list.'); if (session) void clubStatus().then(setMembership).catch(()=>{}); }
         catch (error) { setMessage(note(error)); }
-      }}><label>Name<input name="name" required/></label><label>Email<input name="email" type="email" required defaultValue={session?.user.email} readOnly={!!session?.user.email}/></label><label>WhatsApp number<input name="phone" type="tel" required/></label><label className="check"><input name="consent" type="checkbox" required/> I agree to receive ManiKunj offers.</label><button className="button lime">Join the club</button><Message text={message}/></form>
+      }}><label>Name<input name="name" required/></label><label>Email<input name="email" type="email" required defaultValue={session?.user.email} readOnly={!!session?.user.email}/></label><label>WhatsApp number<input name="phone" type="tel" required/></label><label className="check"><input name="consent" type="checkbox" required/> I agree to receive ManiKunj offers.</label><button className="button lime">Join the club</button><Message text={message}/></form>}
     </Modal>}
   </div>;
 }

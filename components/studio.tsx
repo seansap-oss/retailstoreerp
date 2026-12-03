@@ -26,9 +26,9 @@ function csv(value: string) {
   return '"' + (/^[=+@-]/.test(value) ? "'" : '') + value.replaceAll('"','""') + '"';
 }
 
-export default function Studio() {
-  const live = useCatalog(true);
-  const { role } = useAccess();
+export default function Studio({preview = false}: {preview?: boolean}) {
+  const live = useCatalog(true,preview);
+  const { role } = useAccess(preview);
   const [draft, setDraft] = useState(seed);
   const [revision, setRevision] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -43,17 +43,17 @@ export default function Studio() {
   useEffect(() => {
     if (role !== 'admin' || !live.loaded || loaded) return;
     let active = true;
-    void getDraft().then(saved => {
+    void getDraft(preview).then(saved => {
       if (!active) return;
       setDraft(saved?.value ?? live.value);
       setRevision(saved?.revision ?? live.revision);
       setLoaded(true);
     }).catch(() => setLoaded(true));
     return () => { active = false; };
-  }, [live.loaded, live.revision, live.value, loaded, role]);
+  }, [live.loaded, live.revision, live.value, loaded, role, preview]);
   useEffect(() => {
-    if (tab === 'Customers') void listLeads().then(setLeads).catch(error => setNotice(explain(error)));
-  }, [tab]);
+    if (!preview && tab === 'Customers') void listLeads().then(setLeads).catch(error => setNotice(explain(error)));
+  }, [tab, preview]);
   function change<T extends Editable>(key: T, entry: Catalog[T][number]) {
     setDraft(current => {
       const list = current[key] as (typeof entry)[];
@@ -97,9 +97,9 @@ export default function Studio() {
       if (online) {
         const valid = catalogSchema.safeParse(draft);
         if (!valid.success) throw new Error(valid.error.issues.map(issue => `${issue.path.join(' / ') || 'Catalog'}: ${issue.message}`).slice(0, 3).join(' · '));
-        const saved = await publish(valid.data, revision);
-        setRevision(saved.revision); setDraft(saved.value); setNotice(cloud ? 'Changes published.' : 'Changes published in this device preview.');
-      } else { await saveDraft(draft, revision); setNotice('Draft saved on this device.'); }
+        const saved = await publish(valid.data, revision, preview);
+        setRevision(saved.revision); setDraft(saved.value); setNotice(cloud && !preview ? 'Changes published.' : 'Changes published in this device preview.');
+      } else { await saveDraft(draft, revision, preview); setNotice('Draft saved on this device.'); }
     } catch (error) { setNotice(explain(error)); } finally { setSaving(false); }
   }
   function addItem() {
@@ -126,7 +126,7 @@ export default function Studio() {
       <label className="button file-button"><CloudUpload size={16}/> Upload<input type="file" accept={kind === 'film' ? 'video/mp4' : kind === 'mixed' ? images + ',video/mp4' : images} onChange={async event => {
         const file = event.target.files?.[0]; if (!file) return;
         if (kind === 'film' && file.type !== 'video/mp4') return setNotice('Choose an MP4 campaign video.');
-        try { update(await upload(file)); } catch (error) { setNotice(explain(error)); }
+        try { update(await upload(file,preview)); } catch (error) { setNotice(explain(error)); }
       }}/></label></div>;
   }
   function editor(item: Item) {
@@ -173,12 +173,12 @@ export default function Studio() {
         }}><Plus size={16}/> Add missing sizes</button></div>
       {item.variants.map((variant,index) => <div key={index} className="variant-editor">
         {(['sku','size','stock','reorder'] as const).map(field => <label key={field}><span className="capital">{field}</span>
-          <input value={variant[field]} type={typeof variant[field] === 'number' ? 'number' : 'text'} min="0" readOnly={field === 'stock' && live.value.items.some(entry => entry.variants.some(old => old.sku === variant.sku))}
+          <input value={variant[field]} type={typeof variant[field] === 'number' ? 'number' : 'text'} min="0" readOnly={!preview && field === 'stock' && live.value.items.some(entry => entry.variants.some(old => old.sku === variant.sku))}
             onChange={event => update({variants:item.variants.map((entry,i) => i === index ? {...entry,[field]:typeof variant[field] === 'number' ? Number(event.target.value) : event.target.value} : entry)})}/>
         </label>)}
         <button className="icon" aria-label="Remove variant" disabled={item.variants.length === 1} onClick={() => update({variants:item.variants.filter((_entry,i) => i !== index)})}><Trash2 size={17}/></button>
       </div>)}
-      <p className="fine-print">Use stock adjustments in Retail for published SKUs.</p>
+      {!preview && <p className="fine-print">Use stock adjustments in Retail for published SKUs.</p>}
       <button className="button" onClick={() => update({variants:[...item.variants,{sku:id(),size:'New size',stock:0,reorder:3}]})}><Plus size={16}/> Add size</button>
       {item.active && <button className="button danger" onClick={() => remove('items', item.id)}><Trash2 size={16}/> Archive item</button>}
     </div>;
@@ -187,14 +187,14 @@ export default function Studio() {
   const category = draft.categories.find(entry => entry.id === selected);
   const slide = draft.slides.find(entry => entry.id === selected) ?? draft.slides[0];
 
-  return <Workspace area="Studio" tabs={tabs} current={tab} setTab={next => { setTab(next); setSelected(''); setNotice(''); }} adminOnly>
+  return <Workspace area="Studio" tabs={tabs} current={tab} setTab={next => { setTab(next); setSelected(''); setNotice(''); }} adminOnly preview={preview}>
     <div className="workspace-title"><div><p className="eyebrow">MANIKUNJ STUDIO</p><h1>{tab}</h1></div><div className="toolbar">
-      <a href="/" className="button" target="_blank" rel="noreferrer">View live <ArrowUpRight size={16}/></a>
+      <a href={preview ? '/preview' : '/'} className="button" target="_blank" rel="noreferrer">{preview ? 'View storefront preview' : 'View live'} <ArrowUpRight size={16}/></a>
       <button className="button" disabled={saving || !loaded} onClick={() => void commit(false)}>Save draft</button>
       <button className="button lime" disabled={saving || !loaded} onClick={() => void commit(true)}>Publish changes</button>
     </div></div>
     <Message text={notice}/>
-    {loaded && revision !== live.revision && <div className="status-message">A newer catalog is available. <button className="text-button" onClick={async () => { if (confirm('Replace your draft with the latest catalog?')) { setDraft(live.value); setRevision(live.revision); await saveDraft(live.value, live.revision); } }}>Load latest</button></div>}
+    {loaded && revision !== live.revision && <div className="status-message">A newer catalog is available. <button className="text-button" onClick={async () => { if (confirm('Replace your draft with the latest catalog?')) { setDraft(live.value); setRevision(live.revision); await saveDraft(live.value, live.revision, preview); } }}>Load latest</button></div>}
 
     {tab === 'Campaigns' && <div className="studio-grid">
       <section className="form-card">

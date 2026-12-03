@@ -29,12 +29,12 @@ let database: RetailDatabase;
 export function db() { return database ??= new RetailDatabase(); }
 export const notify = () => window.dispatchEvent(new Event('manikunj:update'));
 export type Role = 'admin' | 'manager' | 'staff' | 'customer';
-export function useAccess() {
+export function useAccess(preview = false) {
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (!cloud) { setRole('admin'); setReady(true); return; }
+    if (preview || !cloud) { setRole('admin'); setReady(true); return; }
     const client = cloud;
     let current = true;
     let request = 0;
@@ -57,7 +57,7 @@ export function useAccess() {
     void client.auth.getSession().then(({ data }) => load(data.session));
     const { data: listener } = client.auth.onAuthStateChange((_event, value) => { setTimeout(() => void load(value), 0); });
     return () => { current = false; listener.subscription.unsubscribe(); };
-  }, []);
+  }, [preview]);
   return { session, role, ready };
 }
 export async function request<T>(path: string, options?: RequestInit) {
@@ -70,15 +70,15 @@ export async function request<T>(path: string, options?: RequestInit) {
   if (!res.ok) throw new Error(result.error ?? 'The request could not be completed.');
   return result as T;
 }
-export function useCatalog(privateView = false) {
+export function useCatalog(privateView = false, preview = false) {
   const [state, setState] = useState({ value: seed, revision: 0, loaded: false });
   useEffect(() => {
     let active = true;
     async function refresh() {
       try {
-        const cached = !cloud || !privateView ? await db().settings.get('live') : undefined;
+        const cached = preview || !cloud || !privateView ? await db().settings.get(preview ? 'studio-preview-catalog' : 'live') : undefined;
         if (active && cached) setState({ ...cached, loaded: true });
-        if (cloud && navigator.onLine) {
+        if (!preview && cloud && navigator.onLine) {
           const record = await request<{ value: Catalog; revision: number }>('/api/catalog', privateView ? undefined : {headers:{Authorization:''}});
           if (!privateView) await db().settings.put({ id: 'live', ...record });
           if (active) setState({ ...record, loaded: true });
@@ -89,11 +89,11 @@ export function useCatalog(privateView = false) {
     }
     void refresh();
     const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('manikunj-retail') : null;
-    const listener = privateView ? cloud?.auth.onAuthStateChange(() => setTimeout(() => void refresh(),0)) : null;
+    const listener = privateView && !preview ? cloud?.auth.onAuthStateChange(() => setTimeout(() => void refresh(),0)) : null;
     channel?.addEventListener('message', refresh);
     window.addEventListener('manikunj:update', refresh);
     window.addEventListener('online', refresh);
-    const interval = cloud && !privateView ? window.setInterval(() => {
+    const interval = !preview && cloud && !privateView ? window.setInterval(() => {
       if (!document.hidden && navigator.onLine) void refresh();
     },60_000) : undefined;
     return () => {
@@ -104,7 +104,7 @@ export function useCatalog(privateView = false) {
       window.removeEventListener('online', refresh);
       if (interval !== undefined) window.clearInterval(interval);
     };
-  }, [privateView]);
+  }, [privateView, preview]);
   return state;
 }
 function broadcast() {
@@ -115,26 +115,28 @@ function broadcast() {
     channel.close();
   }
 }
-async function draftKey() {
+async function draftKey(preview = false) {
+  if (preview) return 'studio-preview-draft';
   if (!cloud) return 'studio-draft';
   const { data } = await cloud.auth.getSession();
   if (!data.session) throw new Error('Sign in to edit your draft.');
   return `studio-draft-${data.session.user.id}`;
 }
-export async function getDraft() { return db().settings.get(await draftKey()); }
-export async function saveDraft(value: Catalog, revision: number) { await db().settings.put({ id: await draftKey(), value, revision }); }
-export async function publish(value: Catalog, revision: number) {
+export async function getDraft(preview = false) { return db().settings.get(await draftKey(preview)); }
+export async function saveDraft(value: Catalog, revision: number, preview = false) { await db().settings.put({ id: await draftKey(preview), value, revision }); }
+export async function publish(value: Catalog, revision: number, preview = false) {
   const catalog = catalogSchema.parse(value);
-  const saved = cloud ? await request<{ value: Catalog; revision: number }>('/api/catalog', {
+  const catalogKey = preview ? 'studio-preview-catalog' : 'live';
+  const saved = cloud && !preview ? await request<{ value: Catalog; revision: number }>('/api/catalog', {
     method: 'PUT', body: JSON.stringify({ value: catalog, revision }),
   }) : await db().transaction('rw', db().settings, async () => {
-    const old = await db().settings.get('live');
+    const old = await db().settings.get(catalogKey);
     if ((old?.revision ?? 0) !== revision) throw new Error('The catalog changed. Reload the latest catalog and reapply the changes.');
     const record = { value: catalog, revision: revision + 1 };
-    await db().settings.put({ id: 'live', ...record });
+    await db().settings.put({ id: catalogKey, ...record });
     return record;
   });
-  await db().settings.delete(await draftKey());
+  await db().settings.delete(await draftKey(preview));
   broadcast();
   return saved;
 }
@@ -302,14 +304,15 @@ export async function updateWork(entry: Work) {
   if (cloud) await request('/api/work', { method: 'PUT', body: JSON.stringify(entry) });
   else await db().work.put(entry);
 }
-export async function upload(file: File) {
+export async function upload(file: File, preview = false) {
   if (!['image/jpeg','image/png','image/webp','image/avif','video/mp4'].includes(file.type)) throw new Error('Choose a JPEG, PNG, WebP, AVIF or MP4 file.');
-  if (file.size > (cloud ? 15 : 2) * 1024 * 1024) throw new Error(cloud ? 'Use a file under 15 MB.' : 'Use a file under 2 MB in this preview.');
-  if (cloud) {
+  const remote = preview ? null : cloud;
+  if (file.size > (remote ? 15 : 2) * 1024 * 1024) throw new Error(remote ? 'Use a file under 15 MB.' : 'Use a file under 2 MB in this preview.');
+  if (remote) {
     const filename = `${crypto.randomUUID()}.${file.type.split('/')[1]}`;
-    const { error } = await cloud.storage.from('retail-media').upload(filename, file);
+    const { error } = await remote.storage.from('retail-media').upload(filename, file);
     if (error) throw error;
-    return cloud.storage.from('retail-media').getPublicUrl(filename).data.publicUrl;
+    return remote.storage.from('retail-media').getPublicUrl(filename).data.publicUrl;
   }
   if (!file.type.startsWith('image/')) throw new Error('Upload video to cloud storage, or enter an HTTPS video URL.');
   return new Promise<string>((resolve, reject) => {

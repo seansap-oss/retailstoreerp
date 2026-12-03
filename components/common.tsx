@@ -46,23 +46,46 @@ export function AuthForm({create = false, onSignedIn}: {create?: boolean; onSign
     <Message text={notice}/>
   </form>;
 }
-export function Workspace({area, tabs, current, setTab, children, adminOnly = false}: {
+export function StudioPreviewForm() {
+  const [notice, setNotice] = useState('');
+  const [sending, setSending] = useState(false);
+  return <form className="stack" onSubmit={async event => {
+    event.preventDefault();
+    const password = new FormData(event.currentTarget).get('password');
+    setSending(true);
+    setNotice('');
+    try {
+      const result = await fetch('/api/studio-preview', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({password}) });
+      if (result.ok) location.assign('/admin');
+      else setNotice((await result.json()).error);
+    } catch {
+      setNotice('Could not open Studio. Please try again.');
+    } finally {
+      setSending(false);
+    }
+  }}>
+    <label>Studio password<input autoFocus type="password" name="password" autoComplete="current-password" required maxLength={128}/></label>
+    <button className="button lime" disabled={sending}>{sending ? 'Opening Studio…' : 'Open Studio'}</button>
+    <Message text={notice}/>
+  </form>;
+}
+export function Workspace({area, tabs, current, setTab, children, adminOnly = false, preview = false}: {
   area: string; tabs: readonly string[]; current: string; setTab: (tab: string) => void;
-  children: React.ReactNode; adminOnly?: boolean;
+  children: React.ReactNode; adminOnly?: boolean; preview?: boolean;
 }) {
-  const { ready, role, session } = useAccess();
+  const { ready, role, session } = useAccess(preview);
   const [register, setRegister] = useState(false);
   const allowed = role === 'admin' || (!adminOnly && (role === 'manager' || role === 'staff'));
   return <div className={`workspace ${adminOnly ? 'studio' : ''}`}>
     <Pwa/>
     <header className="workspace-header">
-      <a href="/" className="wordmark">ManiKunj</a><span className="workspace-name">{area}</span>
+      <a href={preview ? '/preview' : '/'} className="wordmark">ManiKunj</a><span className="workspace-name">{area}</span>
       {allowed && <nav aria-label={area}>{tabs.map(tab => <button key={tab} onClick={() => setTab(tab)} aria-current={current === tab ? 'page' : undefined}>{tab}</button>)}</nav>}
-      <a href={adminOnly ? '/erp' : '/admin'} className="workspace-link">{adminOnly ? 'Retail' : 'Studio'}<ArrowUpRight size={15}/></a>
+      {!preview && <a href={adminOnly ? '/erp' : '/admin/live'} className="workspace-link">{adminOnly ? 'Retail' : 'Studio'}<ArrowUpRight size={15}/></a>}
       {session && <button className="icon" aria-label="Sign out" onClick={() => void cloud?.auth.signOut()}><LogOut size={17}/></button>}
     </header>
     <main className="workspace-main">
-      {!cloud && <p className="demo-label">Device preview · data stays on this browser</p>}
+      {(preview || !cloud) && <p className="demo-label">Device preview · data stays on this browser</p>}
       {!ready ? <p>Checking access…</p> : !allowed ? <section className="form-card access-card">
         <h1>{session ? 'Access required' : `Sign in to ${area}`}</h1>
         {session ? <p><Ban size={16}/> Ask your administrator for access to this workspace.</p> : <div className="stack">
