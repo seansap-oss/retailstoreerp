@@ -1,0 +1,38 @@
+# ManiKunj
+
+ManiKunj is a multi-brand storefront, content studio, and retail workspace for Imphal. Its responsive web app keeps the black header and fluorescent green palette across screens and supports installation on iPhone and iPad.
+
+## Local setup
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [localhost:8000](http://localhost:8000). The sample catalog, Studio, retail features, and preview checkout work without credentials. In this mode records are saved in this browser's IndexedDB. Prices, sizes, and store stock are samples. The local checkout records a preview order and does not accept money or schedule fulfilment.
+
+Run `npm test`, `npm run typecheck`, and `npm run build` before shipping. Use the production build to exercise the service worker. Install the iOS app through Safari using Share, Add to Home Screen, and Open as Web App. Open Retail online before using disconnected POS.
+
+## Shared store setup
+
+1. Create or select a Supabase project dedicated to ManiKunj.
+2. Run [schema.sql](supabase/schema.sql) once in the Supabase SQL editor. It adds the catalog, roles, sales, stock movements, work queue, customer leads, and upload policies.
+3. Run [seed.sql](supabase/seed.sql) for the sample catalog. Edit or replace those entries in Studio before opening the store for real orders.
+4. Create the first staff account in Supabase Authentication, then add its user UUID to `public.retail_roles` with role `admin`. Further accounts can be assigned `manager`, `staff`, or `customer`. Users without a role default to customer.
+5. Set the public project URL and publishable key using [.env.example](.env.example) locally and in Vercel environments. Set `NEXT_PUBLIC_SITE_URL` once the deployment domain is assigned. Configure the Supabase Auth Site URL and redirect URLs to match.
+6. Configure approved GST rates on items and verify pricing, tax treatment, delivery coverage, and fulfilment before accepting orders.
+
+## Routes and data
+
+- `/` has campaigns, a ticker, brand rail, categories, search, product views, cart, checkout, customer account and lead capture.
+- `/admin` is the role-protected Studio. It publishes campaign, ticker, product, pricing, category, brand, coupon and footer changes using a checked catalog revision.
+- `/erp` is the staff workspace for POS, stock, procurement, consignments, staff records, planning and sales exports. For cloud offline POS, IndexedDB keeps a user-scoped queue and the same sale UUID is submitted on retry. Conflicts appear in Sync queue.
+- `/api/catalog`, `/api/sales`, `/api/quote`, `/api/stock`, `/api/work` and `/api/leads` expose the shared backend. Supabase roles, database policies and transaction-level checks enforce access and prevent duplicate sales and overselling.
+
+Checkout supports cash on delivery. Bulk campaign sending, card or UPI checkout, and automatic supplier emails require configured service providers. Studio opens individual email and WhatsApp drafts, and approved purchase requests can open a supplier email. Stock movement, sales, and work records use sample data or user-entered data until the project is connected.
+
+## Publish
+
+Push this repository to GitHub, import it in Vercel, choose the Next.js preset, and connect the production branch. Vercel will deploy future pushes according to that project's Git settings. Use a Vercel Preview before enabling real orders. Add Supabase configuration for a production datastore.
+
+The included campaign and product photos are reference content for the design and seeded catalog. Sources include [campaign](https://images.unsplash.com/photo-1515886657613-9f3515b0c78f), [streetwear](https://images.unsplash.com/photo-1529139574466-a303027c1d8b), [Levi's jacket](https://levi.in/products/mens-solid-regular-fit-denim-jacket-248690163), [Levi's jeans](https://levi.in/products/mens-511-blue-slim-fit-mid-rise-jeans-004ay0002), and [Nike footwear](https://www.nike.com/t/air-force-1-07-mens-shoes-DZejrQoC/CW2288-111).

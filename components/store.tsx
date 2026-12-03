@@ -1,0 +1,329 @@
+'use client';
+
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Grid2X2, House, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, UserRound, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { addLead, bagTotals, cloud, getSales, placeSale, request, useAccess, useCatalog } from '@/lib/client';
+import { leadSchema, rupees, type Item, type Sale, type SaleInput } from '@/lib/model';
+import { AuthForm, Message, Modal, Pwa } from './common';
+
+type Panel = 'product' | 'bag' | 'checkout' | 'account' | 'brands' | 'filters' | 'club';
+type Filters = { brand: string; size: string; condition: string; availability: boolean; limit: boolean };
+const emptyFilters: Filters = { brand: '', size: '', condition: '', availability: false, limit: false };
+const bagKey = 'manikunj.bag';
+const note = (error: unknown) => error instanceof Error ? error.message : 'Please try again.';
+
+export default function Store() {
+  const { value: catalog } = useCatalog();
+  const { session } = useAccess();
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
+  const [sort, setSort] = useState('new');
+  const [filters, setFilters] = useState(emptyFilters);
+  const [slideIndex, setSlide] = useState(0);
+  const [panel, setPanel] = useState<Panel>();
+  const [product, setProduct] = useState<Item>();
+  const [photo, setPhoto] = useState(0);
+  const [variant, setVariant] = useState('');
+  const [bag, setBag] = useState<SaleInput['lines']>([]);
+  const [bagReady, setBagReady] = useState(false);
+  const [coupon, setCoupon] = useState('');
+  const [cloudQuote, setCloudQuote] = useState<{ key: string; value: Pick<Sale,'subtotal'|'discount'|'gst'|'total'> | null; error: string }>();
+  const [message, setMessage] = useState('');
+  const [working, setWorking] = useState(false);
+  const [confirmation, setConfirmation] = useState<Sale>();
+  const [orders, setOrders] = useState<Sale[]>([]);
+  const [signUp, setSignUp] = useState(false);
+  const [savedAddress, setSavedAddress] = useState('');
+  const [checkoutId, setCheckoutId] = useState('');
+  const queryInput = useRef<HTMLInputElement>(null);
+  const shop = useRef<HTMLElement>(null);
+  const brandsRef = useRef<HTMLDivElement>(null);
+  const swipe = useRef<number | null>(null);
+  const modalHistory = useRef(false);
+  const [motion, setMotion] = useState(true);
+  const [brandMotion, setBrandMotion] = useState(true);
+  const [view, setView] = useState('Home');
+
+  useEffect(() => {
+    try { setBag(JSON.parse(localStorage.getItem(bagKey) ?? '[]')); } catch {}
+    setBagReady(true);
+    function handleBack() { modalHistory.current = false; setPanel(undefined); }
+    window.addEventListener('popstate', handleBack);
+    return () => window.removeEventListener('popstate', handleBack);
+  }, []);
+  useEffect(() => { if (bagReady) localStorage.setItem(bagKey, JSON.stringify(bag)); }, [bag, bagReady]);
+  const quoteKey = JSON.stringify({lines:bag,coupon:coupon.trim()});
+  useEffect(() => {
+    if (!cloud || !coupon.trim() || !bag.length || panel !== 'checkout') return;
+    const controller = new AbortController();
+    const delay = setTimeout(() => {
+      void request<Pick<Sale,'subtotal'|'discount'|'gst'|'total'>>('/api/quote',{method:'POST',body:quoteKey,signal:controller.signal})
+        .then(value => setCloudQuote({key:quoteKey,value,error:''}))
+        .catch(error => { if (!controller.signal.aborted) setCloudQuote({key:quoteKey,value:null,error:note(error)}); });
+    },250);
+    return () => { clearTimeout(delay); controller.abort(); };
+  },[bag.length,coupon,panel,quoteKey]);
+  useEffect(() => {
+    if (!session) { setSavedAddress(''); setOrders([]); return; }
+    const user = session.user.id;
+    setSavedAddress(localStorage.getItem(`manikunj.address.${user}`) ?? '');
+    if (panel === 'account') void getSales(user).then(setOrders).catch(() => setOrders([]));
+  }, [session, panel]);
+  useEffect(() => {
+    const element = brandsRef.current;
+    if (!element || !brandMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let canceled = false;
+    let frame = 0;
+    let time = 0;
+    let offset = element.scrollLeft;
+    const animate = (now: number) => {
+      if (canceled) return;
+      if (!element.matches(':hover, :focus-within')) {
+        offset = (offset + Math.min(now - (time || now), 36) * 0.032) % (element.scrollWidth / 2 || 1);
+        element.scrollLeft = offset;
+      } else offset = element.scrollLeft;
+      time = now;
+      frame = requestAnimationFrame(animate);
+    };
+    frame = requestAnimationFrame(animate);
+    return () => { canceled = true; cancelAnimationFrame(frame); };
+  }, [brandMotion, catalog.brands]);
+
+  function show(next: Panel) {
+    setMessage('');
+    if (!modalHistory.current) {
+      history.pushState({ manikunjPanel: true }, '', location.href);
+      modalHistory.current = true;
+    }
+    setPanel(next);
+  }
+  function close() {
+    setPanel(undefined);
+    setMessage('');
+    if (modalHistory.current) { modalHistory.current = false; history.back(); }
+  }
+  function goShop() {
+    setView('Shop');
+    requestAnimationFrame(() => shop.current?.scrollIntoView({ behavior: 'smooth' }));
+  }
+  function chooseBrand(brand: string) {
+    setFilters(current => ({ ...current, brand }));
+    if (panel) close();
+    goShop();
+  }
+  function openProduct(item: Item) {
+    setProduct(item);
+    setPhoto(0);
+    setVariant(item.variants.find(entry => entry.stock > 0)?.sku ?? '');
+    show('product');
+  }
+  function changeBag(sku: string, delta: number) {
+    setCheckoutId('');
+    setBag(previous => {
+      const count = previous.find(line => line.sku === sku)?.quantity ?? 0;
+      const next = count + delta;
+      return next > 0 ? [...previous.filter(line => line.sku !== sku), { sku, quantity: Math.min(next, 100) }] : previous.filter(line => line.sku !== sku);
+    });
+  }
+
+  const activeBrands = catalog.brands.filter(brand => brand.active);
+  const activeCategories = catalog.categories.filter(entry => entry.active);
+  const now = Date.now();
+  const slides = catalog.slides.filter(slide => slide.active && (!slide.startsAt || Date.parse(slide.startsAt) <= now) && (!slide.endsAt || Date.parse(slide.endsAt) >= now));
+  const slide = slides[slideIndex % slides.length];
+  const tickers = catalog.tickers.filter(ticker => ticker.active);
+  const items = catalog.items.filter(item => {
+    const brand = catalog.brands.find(entry => entry.id === item.brand);
+    const itemCategory = catalog.categories.find(entry => entry.id === item.category);
+    return item.active && brand?.active && itemCategory?.active &&
+      (!query || [item.title, brand.name, itemCategory.name, item.color, item.fit, ...item.variants.map(entry => entry.size)].join(' ').toLowerCase().includes(query.toLowerCase().trim())) &&
+      (!category || item.category === category || (category === 'clothing' && item.category === 'denim')) &&
+      (!filters.brand || item.brand === filters.brand) && (!filters.condition || item.condition === filters.condition) &&
+      (!filters.limit || item.price < 200000) &&
+      (filters.size ? item.variants.some(entry => entry.size === filters.size && (!filters.availability || entry.stock > 0)) :
+        !filters.availability || item.variants.some(entry => entry.stock > 0));
+  }).sort((a, b) => sort === 'low' ? a.price - b.price : sort === 'high' ? b.price - a.price : sort === 'clearance' ? Number(b.condition === 'Second Edit') - Number(a.condition === 'Second Edit') : 0);
+  const qty = bag.reduce((total, entry) => total + entry.quantity, 0);
+  const totals = cloud && coupon.trim()
+    ? cloudQuote?.key === quoteKey ? cloudQuote : {value:null,error:'Checking coupon…'}
+    : bagTotals(catalog, bag, coupon);
+  const filterCount = Object.values(filters).filter(Boolean).length;
+  const changeSlide = (offset: number) => setSlide(current => (current + offset + slides.length) % slides.length);
+
+  function filterFields() {
+    return <div className="filters-fields">
+      <label>Brand<select value={filters.brand} onChange={event => setFilters({...filters, brand: event.target.value})}><option value="">All brands</option>{activeBrands.map(brand => <option key={brand.id} value={brand.id}>{brand.name}</option>)}</select></label>
+      <label>Size<select value={filters.size} onChange={event => setFilters({...filters, size: event.target.value})}><option value="">All sizes</option>{[...new Set(catalog.items.filter(item => item.active).flatMap(item => item.variants.map(entry => entry.size)))].map(size => <option key={size}>{size}</option>)}</select></label>
+      <label>Condition<select value={filters.condition} onChange={event => setFilters({...filters, condition: event.target.value})}><option value="">Any condition</option><option>New</option><option>Second Edit</option></select></label>
+      <label className="check"><input type="checkbox" checked={filters.limit} onChange={event => setFilters({...filters, limit: event.target.checked})}/> Under ₹2,000</label>
+      <label className="check"><input type="checkbox" checked={filters.availability} onChange={event => setFilters({...filters, availability: event.target.checked})}/> In stock only</label>
+    </div>;
+  }
+  function summary() {
+    return totals.value && <dl className="price-summary">
+      <div><dt>Subtotal</dt><dd>{rupees(totals.value.subtotal)}</dd></div>
+      {totals.value.discount > 0 && <div><dt>Discount</dt><dd>−{rupees(totals.value.discount)}</dd></div>}
+      <div><dt>Included GST</dt><dd>{rupees(totals.value.gst)}</dd></div>
+      <div><dt>Total</dt><dd>{rupees(totals.value.total)}</dd></div>
+    </dl>;
+  }
+
+  return <div className="store">
+    <Pwa/>
+    <header className="store-header" id="top">
+      <a className="wordmark" href="/" aria-label="ManiKunj home">ManiKunj</a>
+      <nav aria-label="Shop navigation" className="primary-nav">
+        <button className="accent-text" onClick={() => { setFilters(emptyFilters); setCategory(''); setSort('new'); goShop(); }}>New in</button>
+        {activeCategories.slice(0, 2).map(entry => <button key={entry.id} onClick={() => { setCategory(entry.id); goShop(); }}>{entry.name}</button>)}
+        <button onClick={() => show('brands')}>Brands</button><button onClick={() => { setCategory(''); setFilters({...emptyFilters, condition:'Second Edit'}); goShop(); }}>Second Edit</button>
+      </nav>
+      <form className="search" role="search" onSubmit={event => { event.preventDefault(); goShop(); }}>
+        <Search size={19}/><input ref={queryInput} aria-label="Search brands, styles or sizes" placeholder="Search brands, styles or sizes" value={query} onChange={event => setQuery(event.target.value)}/>
+        {query && <button className="icon" type="button" aria-label="Clear search" onClick={() => setQuery('')}><X size={17}/></button>}
+      </form>
+      <button className="header-action" onClick={() => show('account')}><UserRound size={19}/><span>Account</span></button>
+      <button className="header-action" onClick={() => { setConfirmation(undefined); show('bag'); }}><ShoppingBag size={19}/><span>Bag {qty}</span></button>
+    </header>
+    {tickers.length > 0 && <div className="ticker">
+      <div className={motion ? 'ticker-track moving' : 'ticker-track'}>{[0,1].map(copy => <div key={copy} className="ticker-run" aria-hidden={copy ? true : undefined}>
+        {tickers.map(ticker => <span key={ticker.id}>{ticker.text}<b aria-hidden="true">✦</b></span>)}
+      </div>)}</div>
+      <button className="motion-control" aria-label={motion ? 'Pause announcement ticker' : 'Play announcement ticker'} onClick={() => setMotion(!motion)}>{motion ? 'Ⅱ' : '▶'}</button>
+    </div>}
+    {catalog.footer.notice && <p className="site-notice">{catalog.footer.notice}</p>}
+    {slide && <section className="hero" aria-label="Featured campaigns" onTouchStart={event => { swipe.current = event.touches[0].clientX; }} onTouchEnd={event => {
+      if (swipe.current !== null && slides.length > 1) {
+        const offset = swipe.current - event.changedTouches[0].clientX;
+        if (Math.abs(offset) > 45) changeSlide(offset > 0 ? 1 : -1);
+      }
+      swipe.current = null;
+    }}>
+      <div className="hero-copy" key={slide.id}>
+        <p className="eyebrow">{slide.eyebrow}</p><h1>{slide.title}</h1><p>{slide.subtitle}</p>
+        <button className="button dark" onClick={() => { setCategory(slide.category); setFilters(emptyFilters); goShop(); }}>Explore the edit <ArrowUpRight size={18}/></button>
+      </div>
+      <div className={`hero-images ${slide.secondary ? '' : 'single'}`}>
+        {slide.media === 'video' ? <video key={slide.primary} src={slide.primary} muted loop autoPlay playsInline aria-label={slide.eyebrow}/> : <img src={slide.primary} alt={slide.eyebrow} fetchPriority="high"/>}
+        {slide.secondary && <img src={slide.secondary} alt="" fetchPriority="high"/>}
+        {slides.length > 1 && <div className="hero-controls">
+          <button title="Previous campaign" aria-label="Previous campaign" onClick={() => changeSlide(-1)}><ChevronLeft/></button>
+          <span>{slideIndex % slides.length + 1} / {slides.length}</span>
+          <button title="Next campaign" aria-label="Next campaign" onClick={() => changeSlide(1)}><ChevronRight/></button>
+        </div>}
+      </div>
+    </section>}
+    {!!activeBrands.length && <section className="brand-rail" aria-label="Shop by brand">
+      <strong>SHOP BY BRAND</strong><div className="brand-scroll" ref={brandsRef} onPointerDown={() => setBrandMotion(false)} onWheel={() => setBrandMotion(false)}>
+        {[0,1].map(copy => <div className="brand-set" key={copy} aria-hidden={copy ? true : undefined}>
+          {activeBrands.map(brand => <button key={brand.id} tabIndex={copy ? -1 : 0} onClick={() => chooseBrand(brand.id)}>
+            {brand.logo ? <img src={brand.logo} alt={brand.name}/> : brand.name}
+          </button>)}
+        </div>)}
+      </div><button className="text-button" onClick={() => show('brands')}>All brands <ArrowUpRight size={17}/></button>
+      <button className="brand-pause icon" aria-label={brandMotion ? 'Pause brand scroll' : 'Play brand scroll'} onClick={() => setBrandMotion(!brandMotion)}>{brandMotion ? 'Ⅱ' : '▶'}</button>
+    </section>}
+    <main ref={shop} className="shop" id="shop">
+      <div className="section-title"><h2>Find your fit</h2><p>Pick your cut, your size, your spend.</p></div>
+      <div className="shop-tools">
+        <nav className="chips" aria-label="Categories">
+          <button className={!category && !filters.limit && !filters.condition ? 'selected' : ''} onClick={() => { setCategory(''); setFilters(emptyFilters); }}>All styles</button>
+          {activeCategories.map(entry => <button className={category === entry.id ? 'selected' : ''} key={entry.id} onClick={() => { setCategory(entry.id); setFilters({...filters, limit: false, condition: ''}); }}>{entry.name}</button>)}
+          <button className={filters.limit ? 'selected' : ''} onClick={() => { setCategory(''); setFilters({...emptyFilters, limit: true}); }}>Under ₹2,000</button>
+          <button className={filters.condition === 'Second Edit' ? 'selected' : ''} onClick={() => { setCategory(''); setFilters({...emptyFilters, condition: 'Second Edit'}); }}>Second Edit</button>
+        </nav>
+        <button className="button mobile-filter" onClick={() => show('filters')}><SlidersHorizontal size={16}/> Filters{filterCount ? ` (${filterCount})` : ''}</button>
+        <label className="sort"><span>Sort</span><select aria-label="Sort products" value={sort} onChange={event => setSort(event.target.value)}><option value="new">Newest first</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="clearance">Clearance</option></select></label>
+      </div>
+      <div className="shop-layout">
+        <aside className="filters"><div><h3>Filters</h3><button className="text-button" onClick={() => setFilters(emptyFilters)}>Clear</button></div>{filterFields()}</aside>
+        <div className="products">
+          {items.map(item => <article className="product-card" key={item.id}>
+            <button className="product-image" onClick={() => openProduct(item)} aria-label={`View ${item.title}`}>
+              <img loading="lazy" src={item.photos[0].src} alt={`${item.title} · ${item.photos[0].label}`}/>
+              {item.photos[1] && <img className="back-photo" loading="lazy" src={item.photos[1].src} alt=""/>}
+              <span className="badge">{item.variants.some(entry => entry.stock) ? `${item.photos.length} views` : 'Out of stock'}</span>
+            </button>
+            <div className="product-caption"><button onClick={() => openProduct(item)}>{catalog.brands.find(brand => brand.id === item.brand)?.name} <span>·</span> {item.title}</button><strong>{rupees(item.price)}</strong></div>
+            <p>{item.fit} · {item.color}</p><p>{item.material}</p><p className="sizes">{item.variants.map(entry => entry.size).join(' · ')}</p>
+          </article>)}
+          {!items.length && <p className="empty">No items match. <button className="text-button" onClick={() => { setCategory(''); setQuery(''); setFilters(emptyFilters); }}>Clear search and filters</button></p>}
+        </div>
+      </div>
+    </main>
+    <footer className="site-footer">
+      <div><a className="wordmark" href="#top">ManiKunj</a><p>{catalog.footer.address}</p>
+        {catalog.footer.email && <a href={`mailto:${catalog.footer.email}`}>{catalog.footer.email}</a>}
+        {catalog.footer.phone && <a href={`tel:${catalog.footer.phone}`}>{catalog.footer.phone}</a>}
+      </div>
+      <nav aria-label="Footer"><button onClick={goShop}>Shop the edit</button><button onClick={() => show('brands')}>All brands</button><button onClick={() => show('club')}>Discount club <ArrowUpRight size={15}/></button></nav>
+      <nav aria-label="Store workspaces"><a href="/admin">Studio</a><a href="/erp">Retail operations</a></nav>
+      <p>© ManiKunj</p>
+    </footer>
+    <nav className="bottom-nav" aria-label="Mobile navigation">
+      {[[House,'Home'],[Grid2X2,'Shop'],[Search,'Search'],[ShoppingBag,'Bag'],[UserRound,'Account']].map(([Icon,label]) => {
+        const Glyph = Icon as typeof House;
+        return <button key={String(label)} aria-current={view === label ? 'page' : undefined} onClick={() => {
+          if (label === 'Home') { setView('Home'); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+          if (label === 'Shop') goShop();
+          if (label === 'Search') { setView('Search'); window.scrollTo({ top: 0 }); queryInput.current?.focus(); }
+          if (label === 'Bag') { setConfirmation(undefined); show('bag'); }
+          if (label === 'Account') show('account');
+        }}><span><Glyph size={20}/>{label === 'Bag' && qty > 0 && <b>{qty}</b>}</span>{String(label)}</button>;
+      })}
+    </nav>
+
+    {panel === 'filters' && <Modal title="Filters" onClose={close}>{filterFields()}<div className="dialog-actions"><button className="button" onClick={() => setFilters(emptyFilters)}>Clear all</button><button className="button lime" onClick={close}>Show {items.length} results</button></div></Modal>}
+    {panel === 'brands' && <Modal title="All brands" onClose={close}><div className="brand-list">{activeBrands.map(brand => <button key={brand.id} onClick={() => chooseBrand(brand.id)}>{brand.logo ? <img src={brand.logo} alt={brand.name}/> : brand.name}<ArrowUpRight size={17}/></button>)}</div></Modal>}
+    {panel === 'product' && product && <Modal title={product.title} onClose={close}>
+      <div className="product-detail">
+        <div><img className="detail-image" src={product.photos[photo].src} alt={product.photos[photo].label}/><div className="thumbnails">
+          {product.photos.map((entry,index) => <button className={photo === index ? 'selected' : ''} key={index} onClick={() => setPhoto(index)}><img src={entry.src} alt=""/>{entry.label}</button>)}
+        </div></div>
+        <div className="stack"><div><p className="eyebrow">{catalog.brands.find(brand => brand.id === product.brand)?.name}</p><h3>{rupees(product.price)}</h3><p>{product.description}</p></div>
+          <dl className="specs"><div><dt>Fit</dt><dd>{product.fit}</dd></div><div><dt>Colour</dt><dd>{product.color}</dd></div><div><dt>Material</dt><dd>{product.material}</dd></div><div><dt>Care</dt><dd>{product.care}</dd></div><div><dt>Condition</dt><dd>{product.condition}</dd></div></dl>
+          <label>Size<select value={variant} onChange={event => setVariant(event.target.value)}><option value="">Choose size</option>{product.variants.map(entry => <option key={entry.sku} value={entry.sku} disabled={!entry.stock}>{entry.size}{!entry.stock ? ' · Out of stock' : ''}</option>)}</select></label>
+          <button className="button lime" disabled={!variant} onClick={() => { changeBag(variant, 1); setConfirmation(undefined); show('bag'); }}>Add to bag <ShoppingBag size={17}/></button>
+        </div>
+      </div>
+    </Modal>}
+    {(panel === 'bag' || panel === 'checkout') && <Modal title={confirmation ? 'Order received' : panel === 'bag' ? 'Your bag' : 'Checkout'} onClose={close}>
+      {confirmation ? <div className="stack"><p>Order <strong>{confirmation.id.slice(0,8).toUpperCase()}</strong> · {rupees(confirmation.total)}</p><p>{cloud ? 'Cash on delivery.' : 'This was a local preview order. Nothing will ship.'}</p><button className="button lime" onClick={close}>Keep browsing</button></div> :
+        panel === 'bag' ? <div className="stack">
+          {!bag.length && <p>Your bag is empty.</p>}
+          {bag.map(line => { const item = catalog.items.find(entry => entry.variants.some(option => option.sku === line.sku)); const size = item?.variants.find(entry => entry.sku === line.sku)?.size;
+            return <div className="bag-line" key={line.sku}><div><strong>{item?.title ?? line.sku}</strong><p>{size} · {item && rupees(item.price)}</p></div><div className="quantity"><button aria-label="Decrease quantity" onClick={() => changeBag(line.sku,-1)}><Minus size={16}/></button>{line.quantity}<button aria-label="Increase quantity" onClick={() => changeBag(line.sku,1)}><Plus size={16}/></button></div></div>;
+          })}
+          {summary()}<Message text={totals.error}/><button className="button lime" disabled={!bag.length || !totals.value} onClick={() => show('checkout')}>Checkout <ArrowRight size={17}/></button>
+        </div> : <form className="stack" onSubmit={async event => {
+          event.preventDefault(); const form = new FormData(event.currentTarget); setWorking(true); setMessage('');
+          const id = checkoutId || crypto.randomUUID(); setCheckoutId(id);
+          try {
+            const sale = await placeSale({ id, lines: bag, channel: 'Online', customer: String(form.get('name')), email: String(form.get('email')), address: String(form.get('address')), coupon, interstate: form.get('interstate') === 'yes' });
+            if (session && form.get('saveAddress')) localStorage.setItem(`manikunj.address.${session.user.id}`, sale.address);
+            setConfirmation(sale); setBag([]); setCoupon(''); setCheckoutId('');
+          } catch (error) { setMessage(note(error)); } finally { setWorking(false); }
+        }}>
+          <button type="button" className="text-button" onClick={() => { setCoupon(''); show('bag'); }}><ArrowLeft size={16}/> Back to bag</button>
+          <label>Full name<input name="name" autoComplete="name" required/></label><label>Email<input name="email" type="email" autoComplete="email" defaultValue={session?.user.email} required/></label>
+          <label>Delivery address<textarea name="address" defaultValue={savedAddress} autoComplete="street-address" required/></label>
+          {session && <label className="check"><input name="saveAddress" type="checkbox"/> Save address on this device</label>}
+          <label>Delivery state<select name="interstate"><option value="no">Manipur</option><option value="yes">Another state</option></select></label>
+          <label>Coupon code<input value={coupon} onChange={event => { setCoupon(event.target.value); setCheckoutId(''); }}/></label>
+          <p>Payment: cash on delivery</p>{summary()}<Message text={message || totals.error}/>
+          <button className="button lime" disabled={working || !totals.value}>{working ? 'Placing order…' : cloud ? 'Place order' : 'Place preview order'}</button>
+        </form>}
+    </Modal>}
+    {panel === 'account' && <Modal title="Account" onClose={close}>{session ? <div className="stack"><p>{session.user.email}</p><h3>Order history</h3>
+      {orders.filter(order => order.channel === 'Online').map(order => <p key={order.id}>{order.id.slice(0,8).toUpperCase()} · {rupees(order.total)}</p>)}
+      {!orders.some(order => order.channel === 'Online') && <p>No orders linked to this account.</p>}
+      <button className="button" onClick={() => void cloud?.auth.signOut()}>Sign out</button></div> :
+      <><AuthForm create={signUp}/><button className="text-button" onClick={() => setSignUp(!signUp)}>{signUp ? 'Already have an account? Sign in' : 'Create an account'}</button></>}</Modal>}
+    {panel === 'club' && <Modal title="Join the discount club" onClose={close}>
+      <form className="stack" onSubmit={async event => {
+        event.preventDefault(); const form = new FormData(event.currentTarget);
+        try { await addLead(leadSchema.parse({ name: form.get('name'), email: form.get('email'), phone: form.get('phone'), consent: form.get('consent') === 'on' })); setMessage('You’re on the list.'); }
+        catch (error) { setMessage(note(error)); }
+      }}><label>Name<input name="name" required/></label><label>Email<input name="email" type="email" required/></label><label>WhatsApp number<input name="phone" type="tel" required/></label><label className="check"><input name="consent" type="checkbox" required/> I agree to receive ManiKunj offers.</label><button className="button lime">Join the club</button><Message text={message}/></form>
+    </Modal>}
+  </div>;
+}

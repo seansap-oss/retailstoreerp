@@ -1,0 +1,274 @@
+'use client';
+
+import Dexie, { type Table } from 'dexie';
+import { useEffect, useState } from 'react';
+import { createClient, type Session } from '@supabase/supabase-js';
+import { applySale, catalogSchema, quote, saleSchema, type Catalog, type Lead, type Sale, type SaleInput, type Work } from './model';
+import { seed } from './seed';
+
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+export const cloud = url && key ? createClient(url, key) : null;
+type Movement = { id: string; sku: string; delta: number; reason: string; createdAt: string };
+class RetailDatabase extends Dexie {
+  settings!: Table<{ id: string; value: Catalog; revision: number }, string>;
+  sales!: Table<Sale & { actor: string }, string>;
+  work!: Table<Work, string>;
+  leads!: Table<Lead & { id: string; createdAt: string }, string>;
+  movements!: Table<Movement, string>;
+  constructor() {
+    super('manikunj-retail');
+    this.version(1).stores({ settings: 'id', sales: 'id,actor,state,createdAt', work: 'id,kind', leads: 'id,email,createdAt' });
+    this.version(2).stores({ movements: 'id,sku,createdAt' });
+  }
+}
+let database: RetailDatabase;
+export function db() { return database ??= new RetailDatabase(); }
+export const notify = () => window.dispatchEvent(new Event('manikunj:update'));
+export type Role = 'admin' | 'manager' | 'staff' | 'customer';
+export function useAccess() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [role, setRole] = useState<Role | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!cloud) { setRole('admin'); setReady(true); return; }
+    const client = cloud;
+    let current = true;
+    let request = 0;
+    async function load(value: Session | null) {
+      const version = ++request;
+      if (!current) return;
+      setSession(value);
+      setRole(null);
+      if (value) {
+        const { data } = await client.from('retail_roles').select('role').eq('user_id', value.user.id).maybeSingle();
+        const assigned = data?.role as Role | undefined;
+        if (current && version === request) {
+          if (assigned) localStorage.setItem(`manikunj.role.${value.user.id}`, assigned);
+          const cached = !navigator.onLine ? localStorage.getItem(`manikunj.role.${value.user.id}`) as Role | null : null;
+          setRole(assigned ?? cached ?? 'customer');
+        }
+      }
+      if (current && version === request) setReady(true);
+    }
+    void client.auth.getSession().then(({ data }) => load(data.session));
+    const { data: listener } = client.auth.onAuthStateChange((_event, value) => { setTimeout(() => void load(value), 0); });
+    return () => { current = false; listener.subscription.unsubscribe(); };
+  }, []);
+  return { session, role, ready };
+}
+export async function request<T>(path: string, options?: RequestInit) {
+  const headers = new Headers(options?.headers);
+  const { data } = cloud ? await cloud.auth.getSession() : { data: null };
+  if (data?.session && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${data.session.access_token}`);
+  if (options?.body) headers.set('Content-Type', 'application/json');
+  const res = await fetch(path, { ...options, headers, cache: 'no-store' });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error ?? 'The request could not be completed.');
+  return result as T;
+}
+export function useCatalog(privateView = false) {
+  const [state, setState] = useState({ value: seed, revision: 0, loaded: false });
+  useEffect(() => {
+    let active = true;
+    async function refresh() {
+      try {
+        const cached = !cloud || !privateView ? await db().settings.get('live') : undefined;
+        if (active && cached) setState({ ...cached, loaded: true });
+        if (cloud && navigator.onLine) {
+          const record = await request<{ value: Catalog; revision: number }>('/api/catalog', privateView ? undefined : {headers:{Authorization:''}});
+          if (!privateView) await db().settings.put({ id: 'live', ...record });
+          if (active) setState({ ...record, loaded: true });
+        } else if (active && !cached) setState({ value: seed, revision: 0, loaded: true });
+      } catch {
+        if (active) setState(previous => ({ ...previous, loaded: true }));
+      }
+    }
+    void refresh();
+    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('manikunj-retail') : null;
+    const listener = privateView ? cloud?.auth.onAuthStateChange(() => setTimeout(() => void refresh(),0)) : null;
+    channel?.addEventListener('message', refresh);
+    window.addEventListener('manikunj:update', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      active = false;
+      channel?.close();
+      listener?.data.subscription.unsubscribe();
+      window.removeEventListener('manikunj:update', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, [privateView]);
+  return state;
+}
+function broadcast() {
+  notify();
+  if (typeof BroadcastChannel !== 'undefined') {
+    const channel = new BroadcastChannel('manikunj-retail');
+    channel.postMessage('update');
+    channel.close();
+  }
+}
+async function draftKey() {
+  if (!cloud) return 'studio-draft';
+  const { data } = await cloud.auth.getSession();
+  if (!data.session) throw new Error('Sign in to edit your draft.');
+  return `studio-draft-${data.session.user.id}`;
+}
+export async function getDraft() { return db().settings.get(await draftKey()); }
+export async function saveDraft(value: Catalog, revision: number) { await db().settings.put({ id: await draftKey(), value, revision }); }
+export async function publish(value: Catalog, revision: number) {
+  const catalog = catalogSchema.parse(value);
+  const saved = cloud ? await request<{ value: Catalog; revision: number }>('/api/catalog', {
+    method: 'PUT', body: JSON.stringify({ value: catalog, revision }),
+  }) : await db().transaction('rw', db().settings, async () => {
+    const old = await db().settings.get('live');
+    if ((old?.revision ?? 0) !== revision) throw new Error('The catalog changed. Reload the latest catalog and reapply the changes.');
+    const record = { value: catalog, revision: revision + 1 };
+    await db().settings.put({ id: 'live', ...record });
+    return record;
+  });
+  await db().settings.delete(await draftKey());
+  broadcast();
+  return saved;
+}
+export async function placeSale(input: SaleInput) {
+  const sale = saleSchema.parse(input);
+  if (!cloud) {
+    const saved = await db().transaction('rw', [db().settings, db().sales, db().movements, db().work], async () => {
+      const existing = await db().sales.get(sale.id);
+      if (existing) return existing;
+      const catalog = await db().settings.get('live');
+      const result = applySale(catalog?.value ?? seed, sale);
+      await db().settings.put({ id: 'live', revision: (catalog?.revision ?? 0) + 1, value: result.catalog });
+      const record: Sale & { actor: string } = { ...result.sale, actor: 'demo',
+        state: sale.channel === 'POS' && !navigator.onLine ? 'Pending' : 'Synced' };
+      await db().sales.add(record);
+      for (const line of sale.lines) {
+        await db().movements.add({ id: crypto.randomUUID(), sku:line.sku, delta:-line.quantity, reason:`${sale.channel} sale`, createdAt:record.createdAt });
+        const variant = result.catalog.items.flatMap(item => item.variants).find(entry => entry.sku === line.sku);
+        const title = `Restock ${line.sku}`;
+        if (variant && variant.stock <= variant.reorder && !await db().work.where('kind').equals('Procurement').filter(entry=>entry.title===title && ['Open','Reviewed'].includes(entry.status)).first()) {
+          await db().work.add({id:crypto.randomUUID(),kind:'Procurement',title,notes:'Stock reached its reorder point.',owner:'',due:'',status:'Open'});
+        }
+      }
+      return record;
+    });
+    broadcast();
+    return saved;
+  }
+  const { data } = await cloud.auth.getSession();
+  const actor = data.session?.user.id ?? 'guest';
+  if (sale.channel === 'POS' && !navigator.onLine) {
+    if (actor === 'guest') throw new Error('Sign in online before using offline POS.');
+    const catalog = await db().settings.get('live');
+    if (!catalog) throw new Error('Open the retail dashboard online before using offline POS.');
+    const record = await db().transaction('rw', db().sales, async () => {
+      const past = await db().sales.get(sale.id);
+      if (past) return past;
+      const pending = await db().sales.where('actor').equals(actor).filter(entry => entry.state === 'Pending').toArray();
+      let available = catalog.value;
+      for (const entry of pending) available = applySale(available, entry).catalog;
+      const result = applySale(available, sale);
+      const record = { ...result.sale, actor, state: 'Pending' as const };
+      await db().sales.add(record);
+      return record;
+    });
+    broadcast();
+    return record;
+  }
+  const saved = await request<Sale>('/api/sales', { method: 'POST', body: JSON.stringify(sale) });
+  if (sale.channel === 'POS') await db().sales.put({ ...saved, actor });
+  broadcast();
+  return saved;
+}
+let syncing = false;
+export async function flushSales(actor: string) {
+  if (!navigator.onLine || syncing) return;
+  if (!cloud) {
+    const count = await db().sales.where('actor').equals('demo').filter(entry=>entry.state==='Pending').modify({state:'Synced'});
+    if (count > 0) broadcast();
+    return;
+  }
+  syncing = true;
+  try {
+    const queued = await db().sales.where('actor').equals(actor).filter(entry => entry.state === 'Pending').sortBy('createdAt');
+    for (const item of queued) {
+      try {
+        const res = await request<Sale>('/api/sales', { method: 'POST', body: JSON.stringify(item) });
+        await db().sales.put({ ...res, actor });
+      } catch (error) {
+        if (!navigator.onLine || error instanceof TypeError) break;
+        const reason = error instanceof Error ? error.message : 'Could not sync this sale.';
+        if (!/stock|available|coupon/i.test(reason)) break;
+        await db().sales.update(item.id, { state: 'Needs review', error: reason });
+      }
+    }
+  } finally { syncing = false; broadcast(); }
+}
+export async function getSales(actor: string) {
+  const local = await db().sales.where('actor').equals(actor).toArray();
+  if (!cloud || !navigator.onLine) return local;
+  const remote = await request<Sale[]>('/api/sales');
+  const combined = new Map<string, Sale>(local.map(item => [item.id, item]));
+  for (const sale of remote) combined.set(sale.id, sale);
+  return [...combined.values()];
+}
+export async function resolveSale(id: string, discard: boolean) {
+  const sale = await db().sales.get(id);
+  if (!sale || sale.state !== 'Needs review') return;
+  if (discard) await db().sales.delete(id);
+  else await db().sales.update(id,{state:'Pending',error:undefined});
+  broadcast();
+}
+export async function getMovements() {
+  return cloud ? request<Movement[]>('/api/stock') : db().movements.orderBy('createdAt').reverse().toArray();
+}
+export async function adjustStock(sku: string, delta: number, reason: string) {
+  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 100000 || !reason.trim()) throw new Error('Enter a non-zero stock change and a reason.');
+  if (cloud) await request('/api/stock',{method:'POST',body:JSON.stringify({sku,delta,reason})});
+  else await db().transaction('rw', db().settings, db().movements, async () => {
+    const previous = await db().settings.get('live');
+    const catalog = structuredClone(previous?.value ?? seed);
+    const variant = catalog.items.flatMap(item=>item.variants).find(entry=>entry.sku===sku);
+    if (!variant || variant.stock + delta < 0) throw new Error('Stock cannot be negative.');
+    variant.stock += delta;
+    await db().settings.put({id:'live',value:catalog,revision:(previous?.revision ?? 0)+1});
+    await db().movements.add({id:crypto.randomUUID(),sku,delta,reason:reason.trim(),createdAt:new Date().toISOString()});
+  });
+  broadcast();
+}
+export async function addLead(lead: Lead) {
+  if (cloud) await request('/api/leads', { method: 'POST', body: JSON.stringify(lead) });
+  else await db().leads.put({ ...lead, id: lead.email.toLowerCase(), createdAt: new Date().toISOString() });
+}
+export async function listLeads() {
+  return cloud ? request<(Lead & { id: string; createdAt: string })[]>('/api/leads') : db().leads.toArray();
+}
+export async function listWork() {
+  return cloud ? request<Work[]>('/api/work') : db().work.toArray();
+}
+export async function updateWork(entry: Work) {
+  if (cloud) await request('/api/work', { method: 'PUT', body: JSON.stringify(entry) });
+  else await db().work.put(entry);
+}
+export async function upload(file: File) {
+  if (!['image/jpeg','image/png','image/webp','image/avif','video/mp4'].includes(file.type)) throw new Error('Choose a JPEG, PNG, WebP, AVIF or MP4 file.');
+  if (file.size > (cloud ? 15 : 2) * 1024 * 1024) throw new Error(cloud ? 'Use a file under 15 MB.' : 'Use a file under 2 MB in this preview.');
+  if (cloud) {
+    const filename = `${crypto.randomUUID()}.${file.type.split('/')[1]}`;
+    const { error } = await cloud.storage.from('retail-media').upload(filename, file);
+    if (error) throw error;
+    return cloud.storage.from('retail-media').getPublicUrl(filename).data.publicUrl;
+  }
+  if (!file.type.startsWith('image/')) throw new Error('Upload video to cloud storage, or enter an HTTPS video URL.');
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('The image could not be read.'));
+    reader.readAsDataURL(file);
+  });
+}
+export function bagTotals(catalog: Catalog, lines: SaleInput['lines'], coupon: string) {
+  try { return { value: quote(catalog, lines, coupon), error: '' }; }
+  catch (error) { return { value: null, error: error instanceof Error ? error.message : 'Check your bag.' }; }
+}
