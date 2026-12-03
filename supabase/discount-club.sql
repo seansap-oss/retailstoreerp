@@ -71,7 +71,7 @@ begin
   select percent into next_percent from manikunj_private.club_rewards where email=member_email and redeemed_sale is null order by id limit 1;
   return jsonb_build_object('member',member_email is not null,'available',available,'percent',next_percent);
 end $$;
-revoke all on function public.retail_club_status(text) from public;
+revoke all on function public.retail_club_status(text) from public,anon;
 grant execute on function public.retail_club_status(text) to authenticated;
 
 create or replace function public.retail_club_quote(lines jsonb, coupon_code text, use_reward boolean, buyer_email text)
@@ -176,7 +176,7 @@ begin
   update public.retail_sales set payload=receipt where id=order_id;
   return receipt;
 end $$;
-revoke all on function public.retail_confirm_payment(uuid) from public;
+revoke all on function public.retail_confirm_payment(uuid) from public,anon;
 grant execute on function public.retail_confirm_payment(uuid) to authenticated;
 
 commit;
