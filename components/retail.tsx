@@ -53,7 +53,7 @@ export default function Retail() {
     window.addEventListener('online',network); window.addEventListener('offline',network); window.addEventListener('manikunj:update',refresh);
     return () => { active = false; window.removeEventListener('online',network); window.removeEventListener('offline',network); window.removeEventListener('manikunj:update',refresh); };
   }, [actor,allowed,ready]);
-  const stock = catalog.items.flatMap(item => item.active ? item.variants.map(variant => ({...variant,title:item.title,price:item.price,brand:catalog.brands.find(entry => entry.id === item.brand)?.name ?? ''})) : []);
+  const stock = catalog.items.flatMap(item => item.active && !item.sample ? item.variants.map(variant => ({...variant,title:item.title,price:item.price,brand:catalog.brands.find(entry => entry.id === item.brand)?.name ?? ''})) : []);
   const low = stock.filter(item => item.stock <= item.reorder);
   const queued = sales.filter(sale => sale.state === 'Pending');
   const conflicts = sales.filter(sale => sale.state === 'Needs review');

@@ -1,4 +1,4 @@
-const CACHE = 'manikunj-shell-v1';
+const CACHE = 'manikunj-shell-v2';
 const SHELL = ['/', '/erp', '/admin', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -23,7 +23,8 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')
+    || request.destination === 'video' || request.headers.has('range')) return;
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).then(async response => {
       if (response.ok && SHELL.includes(url.pathname)) {

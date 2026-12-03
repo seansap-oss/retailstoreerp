@@ -2,6 +2,7 @@ import type { Catalog, Item } from './model';
 import { sampleTickers, storeBrands } from './brand-data';
 import { defaultTickerBackground } from './presentation';
 import { defaultClub, emptySocials, storeBranches } from './store-settings';
+import { campaignFilm, defaultTickerSpeed, exampleBrand, exampleItems, existingItemCategories, initialCategories } from './category-seed';
 
 const photos = (...names: [string, string][]) => names.map(([file, label]) => ({ src: `/media/${file}.jpg`, label }));
 const variants = (code: string, sizes: string[], counts: number[]) => sizes.map((size, index) => ({
@@ -26,19 +27,19 @@ const items: Item[] = [
 ];
 
 export const seed: Catalog = {
-  items,
-  categories: [
-    { id: 'clothing', name: 'Clothing', description: 'Layers and everyday pieces', active: true },
-    { id: 'footwear', name: 'Footwear', description: 'Sneakers and more', active: true },
-    { id: 'denim', name: 'Denim', description: 'Find your cut', active: true },
-  ],
-  brands: storeBrands,
+  items: [...items.map(item => {
+    const assignment = existingItemCategories[item.id as keyof typeof existingItemCategories];
+    return { ...item, category: assignment.next, departments: assignment.departments };
+  }), ...exampleItems],
+  categories: initialCategories,
+  brands: [...storeBrands, exampleBrand],
   slides: [
-    { id: 'manikunj-edit', eyebrow: 'THE MANIKUNJ EDIT', title: 'Good finds.\nNo dress code.', subtitle: 'Fresh drops. Second finds. Fits under ₹2,000.', primary: '/media/cover.jpg', secondary: '/media/street.jpg', category: '', media: 'image', active: true, startsAt: '', endsAt: '' },
+    { id: 'manikunj-edit', eyebrow: 'THE MANIKUNJ EDIT', title: 'Good finds.\nNo dress code.', subtitle: 'Fresh drops. Second finds. Fits under ₹2,000.', primary: '/media/cover.jpg', secondary: '/media/street.jpg', motionVideo: campaignFilm, category: '', media: 'image', active: true, startsAt: '', endsAt: '' },
     { id: 'denim-edit', eyebrow: 'THE DENIM EDIT', title: 'Find your cut.', subtitle: 'Classic blue, slim fits and layers you can wear on repeat.', primary: '/media/j-style.jpg', secondary: '/media/d-detail.jpg', category: 'denim', media: 'image', active: true, startsAt: '', endsAt: '' },
   ],
   tickers: [{ id: 'visit', text: 'Discover multi-brand fashion in Imphal', active: true },...sampleTickers],
   tickerBackground: defaultTickerBackground,
+  tickerSpeed: defaultTickerSpeed,
   showStock: true,
   club: defaultClub,
   coupons: [],

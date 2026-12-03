@@ -13,7 +13,7 @@ export function tickerColors(background?: string) {
 }
 
 export function orderedBrands(brands: Catalog['brands'], recent: string[] = []) {
-  const alphabetical = brands.filter(brand => brand.active).sort((a, b) =>
+  const alphabetical = brands.filter(brand => brand.active && brand.directory !== false).sort((a, b) =>
     a.name.localeCompare(b.name, 'en-IN', { sensitivity: 'base' }));
   const byId = new Map(alphabetical.map(brand => [brand.id, brand]));
   const pinned = brands.filter(brand => brand.active && brand.featured).map(brand => brand.id);

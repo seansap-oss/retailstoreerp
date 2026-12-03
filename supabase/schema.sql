@@ -111,6 +111,22 @@ end $$;
 revoke all on function public.retail_catalog_publish(jsonb,bigint) from public;
 grant execute on function public.retail_catalog_publish(jsonb,bigint) to authenticated;
 
+create or replace function manikunj_private.category_available(catalog jsonb, category_id text)
+returns boolean language plpgsql stable set search_path = '' as $$
+declare node jsonb; seen text[] := '{}'::text[];
+begin
+  if category_id is null then return false; end if;
+  while category_id is not null loop
+    if category_id = any(seen) then return false; end if;
+    seen := array_append(seen,category_id);
+    select value into node from jsonb_array_elements(catalog->'categories')
+      where value->>'id'=category_id limit 1;
+    if not found or node->>'active' is distinct from 'true' then return false; end if;
+    category_id := node->>'parentId';
+  end loop;
+  return true;
+end $$;
+
 create or replace function manikunj_private.quote(catalog jsonb, lines jsonb, coupon_code text)
 returns jsonb language plpgsql stable set search_path = '' as $$
 declare line jsonb; item jsonb; variant jsonb; promo jsonb; unit_count integer; amount bigint;
@@ -125,7 +141,8 @@ begin
     select i.value,v.value into item,variant from jsonb_array_elements(catalog->'items') i
       cross join lateral jsonb_array_elements(i.value->'variants') v
       where i.value->>'active' = 'true' and v.value->>'sku' = line->>'sku'
-        and exists(select 1 from jsonb_array_elements(catalog->'categories') c where c.value->>'id'=i.value->>'category' and c.value->>'active'='true')
+        and i.value->>'sample' is distinct from 'true'
+        and manikunj_private.category_available(catalog,i.value->>'category')
         and exists(select 1 from jsonb_array_elements(catalog->'brands') b where b.value->>'id'=i.value->>'brand' and b.value->>'active'='true')
       limit 1;
     if not found then raise exception 'An item is no longer available.'; end if;

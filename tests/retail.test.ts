@@ -5,9 +5,12 @@ import { seed } from '../lib/seed';
 
 const sale: SaleInput = { id:'a0b9c233-d60d-4872-958d-2da76f8680de', lines:[{sku:'LV-TRUCKER-M',quantity:1}],
   channel:'POS', customer:'', email:'', address:'', coupon:'', interstate:false };
-test('the approved sample catalog has four distinct images for each product', () => {
+test('the approved products retain four distinct images and catalog previews have photos', () => {
   assert.equal(catalogSchema.safeParse(seed).success,true);
-  for (const item of seed.items) assert.equal(new Set(item.photos.map(photo=>photo.src)).size,4);
+  for (const item of seed.items) {
+    if (item.sample) assert.ok(item.photos.length > 0);
+    else assert.equal(new Set(item.photos.map(photo=>photo.src)).size,4);
+  }
 });
 test('a sale updates stock without mutating the input and prevents overselling', () => {
   const catalog = structuredClone(seed);
@@ -30,4 +33,11 @@ test('hidden categories stop sales and duplicate SKUs are rejected', () => {
   catalog.categories[0].active = false;
   assert.throws(()=>applySale(catalog,sale),/no longer available/);
   assert.equal(saleSchema.safeParse({...sale,lines:[...sale.lines,...sale.lines]}).success,false);
+});
+test('publishing rejects a category cycle and preview items cannot be sold even with stock', () => {
+  const catalog = structuredClone(seed);
+  catalog.categories[0].parentId = 'casual-tees';
+  assert.equal(catalogSchema.safeParse(catalog).success,false);
+  const preview = seed.items.find(item => item.sample)!;
+  assert.throws(() => quote(seed,[{sku:preview.variants[0].sku,quantity:1}]),/no longer available/);
 });

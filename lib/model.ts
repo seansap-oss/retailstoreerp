@@ -1,25 +1,29 @@
 import { z } from 'zod';
+import { categoryTrail, categoryVisible } from './categories';
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const label = z.string().trim().min(1).max(160);
 const image = z.string().max(2_800_000).refine(value => /^\/(?!\/)[^\\\s]+$/.test(value) || /^https:\/\/[^\s]{1,1380}$/.test(value) || /^data:image\/(?:jpeg|png|webp|avif);base64,[A-Za-z0-9+/=]+$/.test(value), 'Use an uploaded image or an HTTPS image URL.');
 const money = z.number().int().min(0).max(100_000_000);
 export const photoSchema = z.object({ src: image, label });
-export const categorySchema = z.object({ id, name: label, description: z.string().max(500), active: z.boolean() });
+const departmentList = z.array(z.enum(['women','men','kids','baby'])).max(4).optional();
+export const categorySchema = z.object({ id, name: label, description: z.string().max(500), active: z.boolean(), parentId: id.optional(), departments: departmentList });
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i, 'Enter a six-digit hex color.');
 export const brandSchema = z.object({
   id, name: label, logo: image.or(z.literal('')), active: z.boolean(),
-  featured: z.boolean().optional(), color: hexColor.optional(), logoBackground: hexColor.optional(),
+  featured: z.boolean().optional(), color: hexColor.optional(), logoBackground: hexColor.optional(), directory: z.boolean().optional(),
 });
 export const itemSchema = z.object({
   id, title: label, brand: id, category: id, color: label, fit: label, material: label, care: label,
   description: z.string().max(1200), condition: z.enum(['New', 'Second Edit']), price: money,
   gst: z.number().int().min(0).max(100), active: z.boolean(),
+  departments: departmentList, sample: z.boolean().optional(),
   photos: z.array(photoSchema).max(12),
   variants: z.array(z.object({ sku: id, size: label, stock: z.number().int().min(0), reorder: z.number().int().min(0) })).min(1).max(100),
 });
 export const slideSchema = z.object({ id, eyebrow: label, title: label, subtitle: label, primary: image,
   secondary: image.or(z.literal('')), media: z.enum(['image','video']), category: id.or(z.literal('')), active: z.boolean(),
+  motionVideo: z.string().max(1500).refine(value => !value || /^(?:\/(?!\/)|https:\/\/)[^\\\s]+$/.test(value), 'Use an uploaded MP4 or an HTTPS video URL.').optional(),
   startsAt: z.string().max(40), endsAt: z.string().max(40) });
 export const tickerSchema = z.object({ id, text: label, active: z.boolean(), sample: z.boolean().optional(), color: hexColor.optional() });
 export const couponSchema = z.object({ id, code: label, type: z.enum(['percentage','fixed']), value: money, active: z.boolean(), expires: z.string().max(40), membersEarly: z.boolean().optional() });
@@ -29,9 +33,9 @@ const optionalDate = z.string().max(40).refine(value => !value || Number.isFinit
 export const clubSchema = z.object({ enabled: z.boolean(), minimum: money, percent: z.number().int().min(1).max(100), earlyAccess: optionalDate, publicAccess: optionalDate })
   .refine(club => !club.earlyAccess || !club.publicAccess || Date.parse(club.earlyAccess)<Date.parse(club.publicAccess), 'Member access must start before public access.');
 export const catalogSchema = z.object({
-  items: z.array(itemSchema).max(2500), brands: z.array(brandSchema).max(500), categories: z.array(categorySchema).max(300),
+  items: z.array(itemSchema).max(2500), brands: z.array(brandSchema).max(500), categories: z.array(categorySchema).max(1500),
   slides: z.array(slideSchema).max(100), tickers: z.array(tickerSchema).max(100), coupons: z.array(couponSchema).max(250),
-  tickerBackground: hexColor.optional(),
+  tickerBackground: hexColor.optional(), tickerSpeed: z.number().int().min(12).max(55).optional(),
   showStock: z.boolean().optional(), club: clubSchema.optional(),
   footer: z.object({ address: label, email: z.string().max(160), phone: z.string().max(40), notice: z.string().max(500),
     branches: z.array(branchSchema).max(30).optional(),
@@ -45,6 +49,9 @@ export const catalogSchema = z.object({
   }
   if (catalog.items.some(item => !catalog.brands.some(brand => brand.id === item.brand) || !catalog.categories.some(category => category.id === item.category))) {
     ctx.addIssue({ code: 'custom', message: 'Each item needs an existing brand and category.' });
+  }
+  if (catalog.categories.some(category => !categoryTrail(catalog.categories, category.id).length)) {
+    ctx.addIssue({ code: 'custom', path: ['categories'], message: 'Each category must have a valid parent and cannot contain itself.' });
   }
   if (catalog.coupons.some(coupon => coupon.type === 'percentage' && coupon.value > 100)) {
     ctx.addIssue({ code: 'custom', message: 'Percentage discounts cannot exceed 100%.' });
@@ -88,7 +95,7 @@ export function quote(catalog: Catalog, lines: SaleInput['lines'], code = '', no
   const entries = lines.map(line => {
     const item = catalog.items.find(entry => entry.variants.some(variant => variant.sku === line.sku));
     const variant = item?.variants.find(entry => entry.sku === line.sku);
-    if (!item?.active || !variant || !catalog.categories.some(category => category.id === item.category && category.active)
+    if (!item?.active || item.sample || !variant || !categoryVisible(catalog.categories, item.category)
       || !catalog.brands.some(brand => brand.id === item.brand && brand.active)) throw new Error('An item is no longer available.');
     const amount = item.price * line.quantity;
     return { ...line, item, variant, amount };
