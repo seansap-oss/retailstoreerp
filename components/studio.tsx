@@ -172,8 +172,8 @@ export default function Studio({preview = false}: {preview?: boolean}) {
           update({variants:[...(onlyPlaceholder ? [] : item.variants), ...available.map(size => ({sku:id(),size,stock:0,reorder:3}))]});
         }}><Plus size={16}/> Add missing sizes</button></div>
       {item.variants.map((variant,index) => <div key={index} className="variant-editor">
-        {(['sku','size','stock','reorder'] as const).map(field => <label key={field}><span className="capital">{field}</span>
-          <input value={variant[field]} type={typeof variant[field] === 'number' ? 'number' : 'text'} min="0" readOnly={!preview && field === 'stock' && live.value.items.some(entry => entry.variants.some(old => old.sku === variant.sku))}
+        {(['sku','barcode','size','stock','reorder'] as const).map(field => <label key={field}><span className="capital">{field}</span>
+          <input value={variant[field]??''} type={typeof variant[field] === 'number' ? 'number' : 'text'} min="0" readOnly={!preview && field === 'stock' && live.value.items.some(entry => entry.variants.some(old => old.sku === variant.sku))}
             onChange={event => update({variants:item.variants.map((entry,i) => i === index ? {...entry,[field]:typeof variant[field] === 'number' ? Number(event.target.value) : event.target.value} : entry)})}/>
         </label>)}
         <button className="icon" aria-label="Remove variant" disabled={item.variants.length === 1} onClick={() => update({variants:item.variants.filter((_entry,i) => i !== index)})}><Trash2 size={17}/></button>

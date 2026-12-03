@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { createClient, type Session } from '@supabase/supabase-js';
 import { applySale, catalogSchema, quote, saleSchema, type Catalog, type ClubStatus, type Lead, type Sale, type SaleInput, type Work } from './model';
 import { seed } from './seed';
+import type { StockBatch, StockSnapshot } from './retail-data';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -18,17 +19,24 @@ class RetailDatabase extends Dexie {
   leads!: Table<Lead & { id: string; createdAt: string }, string>;
   movements!: Table<Movement, string>;
   rewards!: Table<LocalReward, string>;
+  retailReceipts!: Table<{id:string; actor:string; receipts:Sale[]; syncedAt:string}, string>;
+  retailStocks!: Table<StockSnapshot & {id:string}, string>;
+  retailBatches!: Table<StockBatch & {actor:string; state:'Pending'|'Synced'|'Needs review'; error?:string}, string>;
   constructor() {
     super('manikunj-retail');
     this.version(1).stores({ settings: 'id', sales: 'id,actor,state,createdAt', work: 'id,kind', leads: 'id,email,createdAt' });
     this.version(2).stores({ movements: 'id,sku,createdAt' });
     this.version(3).stores({ rewards: 'id,email' });
+    this.version(4).stores({ retailReceipts:'id', retailStocks:'id', retailBatches:'id,actor' });
   }
 }
 let database: RetailDatabase;
 export function db() { return database ??= new RetailDatabase(); }
 export const notify = () => window.dispatchEvent(new Event('manikunj:update'));
 export type Role = 'admin' | 'manager' | 'staff' | 'customer';
+export class RequestError extends Error {
+  constructor(message:string, readonly status:number){super(message);}
+}
 export function useAccess(preview = false) {
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState<Role | null>(null);
@@ -67,7 +75,7 @@ export async function request<T>(path: string, options?: RequestInit) {
   if (options?.body) headers.set('Content-Type', 'application/json');
   const res = await fetch(path, { ...options, headers, cache: 'no-store' });
   const result = await res.json();
-  if (!res.ok) throw new Error(result.error ?? 'The request could not be completed.');
+  if (!res.ok) throw new RequestError(result.error ?? 'The request could not be completed.',res.status);
   return result as T;
 }
 export function useCatalog(privateView = false, preview = false) {
@@ -219,7 +227,7 @@ export async function flushSales(actor: string) {
       } catch (error) {
         if (!navigator.onLine || error instanceof TypeError) break;
         const reason = error instanceof Error ? error.message : 'Could not sync this sale.';
-        if (!/stock|available|coupon/i.test(reason)) break;
+        if (!/stock|available|coupon|total changed|receipt time|unknown branch/i.test(reason)) break;
         await db().sales.update(item.id, { state: 'Needs review', error: reason });
       }
     }
@@ -246,8 +254,8 @@ function localClubPricing(catalog: Catalog, coupon: string, useReward: boolean, 
   const code = 'mk-club-reward';
   return {catalog:{...catalog,coupons:[{id:code,code,type:'percentage' as const,value:percent,active:true,expires:''}]},code};
 }
-export async function clubQuote(catalog: Catalog, lines: SaleInput['lines'], coupon: string, useReward: boolean, email = '') {
-  if (cloud) return request<Pick<Sale,'subtotal'|'discount'|'gst'|'total'>>('/api/quote',{method:'POST',body:JSON.stringify({lines,coupon,useReward,email})});
+export async function clubQuote(catalog: Catalog, lines: SaleInput['lines'], coupon: string, useReward: boolean, email = '', branch?:string) {
+  if (cloud) return request<Pick<Sale,'subtotal'|'discount'|'gst'|'total'>>('/api/quote',{method:'POST',body:JSON.stringify({lines,coupon,useReward,email,branch})});
   const status = await clubStatus(email);
   const price = localClubPricing(catalog,coupon,useReward,status.percent);
   return quote(price.catalog,lines,price.code,new Date(),status.member);

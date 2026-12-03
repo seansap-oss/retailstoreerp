@@ -286,6 +286,55 @@ td > a { text-decoration: underline; }
 .chart-heading h2 { font-size: clamp(29px,4vw,52px); letter-spacing: -.04em; }
 .chart-heading p { color: var(--muted); }
 .section-tools { justify-content: end; }
+.retail-workspace { --line:#dedfd4; background:#f6f5ef; display:grid; grid-template-columns:210px minmax(0,1fr); }
+.retail-workspace .workspace-header { min-height:100dvh; position:sticky; top:0; max-height:100dvh; overflow:auto; display:flex; align-items:stretch; flex-direction:column; flex-wrap:nowrap; gap:10px; padding:26px 17px; }
+.retail-workspace .workspace-name { border:0; padding:0; text-transform:uppercase; font-size:11px; letter-spacing:.13em; color:#c9c9c0; }
+.retail-workspace .workspace-header nav { flex:initial; flex-direction:column; overflow:visible; margin:20px 0 auto; gap:4px; }
+.retail-workspace .workspace-header nav button { text-align:left; padding-inline:12px; border-radius:8px; }
+.retail-workspace .workspace-header nav button[aria-current] { background:var(--acid); color:#17171c; box-shadow:none; font-weight:750; }
+.retail-workspace .workspace-main { align-content:start; padding:27px clamp(14px,2.6vw,36px) 40px; }
+.retail-workspace .form-card { background:#fffefa; }
+.retail-workspace .workspace-title h1 { font-size:clamp(33px,4.1vw,53px); }
+.retail-status,.retail-period { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+.retail-status > span { color:var(--muted); font-size:.85rem; }
+.retail-segment { background:#ebede2; display:flex; flex-wrap:wrap; gap:3px; padding:4px; border-radius:9px; }
+.retail-segment button { min-height:36px; padding:6px 12px; border-radius:7px; font-weight:700; }
+.retail-segment button[aria-pressed=true] { background:var(--ink); color:white; }
+.retail-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.retail-metrics > div { display:grid; gap:4px; }
+.retail-metrics > div:first-child { background:#ecf9b8; }
+.retail-metrics strong { font-size:clamp(19px,2.6vw,34px); letter-spacing:-.045em; }
+.retail-metrics small { color:var(--muted); }
+.retail-chart { height:175px; display:flex; gap:12px; margin-bottom:22px; background:repeating-linear-gradient(to top,transparent 0 39px,#eceee3 39px 40px); border-bottom:1px solid var(--line); }
+.retail-chart > div { flex:1; display:flex; justify-content:center; align-items:flex-end; position:relative; }
+.retail-chart b { display:block; width:min(74%,50px); background:#d8ddc9; border-radius:5px 5px 0 0; }
+.retail-chart div:nth-child(2n) b { background:#c8e640; }
+.retail-chart small { position:absolute; bottom:-21px; white-space:nowrap; }
+.retail-inventory { display:grid; grid-template-columns:minmax(0,1fr) minmax(240px,320px); gap:13px; align-items:start; }
+.retail-inventory:not(:has(> :nth-child(2))) { grid-template-columns:minmax(0,1fr); }
+.retail-inventory .toolbar input { flex:1; min-width:160px; }
+.retail-import-rows { max-height:270px; overflow:auto; }
+.retail-payment { min-width:0; padding:8px 0; border:0; display:flex; flex-wrap:wrap; gap:7px; }
+.retail-payment button[aria-pressed=true] { background:var(--acid); }
+.retail-print { display:none; }
+@media(max-width:1000px) {
+  .retail-workspace { grid-template-columns:165px minmax(0,1fr); }
+  .retail-inventory { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:720px) {
+  .retail-workspace { display:block; }
+  .retail-workspace .workspace-header { position:static; min-height:0; max-height:none; flex-flow:row wrap; align-items:center; padding:13px; }
+  .retail-workspace .workspace-header nav { order:1; flex:1 1 100%; margin:0; flex-direction:row; overflow-x:auto; }
+  .retail-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .retail-chart { gap:4px; }
+  .retail-workspace .overview-grid { grid-template-columns:1fr; }
+}
+@media print {
+  .retail-workspace:has(.retail-print) { display:block; background:white; }
+  .retail-workspace:has(.retail-print) .workspace-header,.retail-workspace .workspace-main:has(.retail-print) > :not(.retail-print) { display:none !important; }
+  .retail-workspace .workspace-main:has(.retail-print) { display:block; padding:0; }
+  .retail-print { display:block; padding:12mm; color:black; }
+}
 .section-tools label { display: flex; align-items: center; }
 
 @media (max-width: 1040px) {

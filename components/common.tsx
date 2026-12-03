@@ -69,19 +69,19 @@ export function StudioPreviewForm() {
     <Message text={notice}/>
   </form>;
 }
-export function Workspace({area, tabs, current, setTab, children, adminOnly = false, preview = false}: {
+export function Workspace({area, tabs, current, setTab, children, adminOnly = false, preview = false, retail = false}: {
   area: string; tabs: readonly string[]; current: string; setTab: (tab: string) => void;
-  children: React.ReactNode; adminOnly?: boolean; preview?: boolean;
+  children: React.ReactNode; adminOnly?: boolean; preview?: boolean; retail?:boolean;
 }) {
   const { ready, role, session } = useAccess(preview);
   const [register, setRegister] = useState(false);
   const allowed = role === 'admin' || (!adminOnly && (role === 'manager' || role === 'staff'));
-  return <div className={`workspace ${adminOnly ? 'studio' : ''}`}>
+  return <div className={`workspace ${adminOnly ? 'studio' : ''} ${retail ? 'retail-workspace' : ''}`}>
     <Pwa/>
     <header className="workspace-header">
       <a href={preview ? '/preview' : '/'} className="wordmark">ManiKunj</a><span className="workspace-name">{area}</span>
       {allowed && <nav aria-label={area}>{tabs.map(tab => <button key={tab} onClick={() => setTab(tab)} aria-current={current === tab ? 'page' : undefined}>{tab}</button>)}</nav>}
-      {!preview && <a href={adminOnly ? '/erp' : '/admin/live'} className="workspace-link">{adminOnly ? 'Retail' : 'Studio'}<ArrowUpRight size={15}/></a>}
+      <a href={adminOnly ? (preview ? '/erp/preview' : '/erp') : (preview ? '/admin' : '/admin/live')} className="workspace-link">{adminOnly ? 'Retail ERP' : 'Studio'}<ArrowUpRight size={15}/></a>
       {session && <button className="icon" aria-label="Sign out" onClick={() => void cloud?.auth.signOut()}><LogOut size={17}/></button>}
     </header>
     <main className="workspace-main">

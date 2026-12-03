@@ -99,6 +99,8 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare catalog jsonb; previous public.retail_sales; sale_id uuid := (sale->>'id')::uuid; channel text := sale->>'channel';
   result jsonb; member_email text; reward_id bigint; reward_rate integer; awarded boolean := false;
   paid_now boolean; earn_rule jsonb; line jsonb; path text[]; balance integer; delta_qty integer; threshold integer;
+  branch text := case when channel='POS' then coalesce(sale->>'branchId','main-branch') else 'main-branch' end;
+  sold_at timestamptz := now();
 begin
   if channel is null or channel not in ('POS','Online') or sale_id is null then raise exception 'Invalid sale.'; end if;
   if channel = 'POS' and public.retail_role() not in ('admin','manager','staff') then
@@ -116,9 +118,24 @@ begin
   select * into previous from public.retail_sales where id = sale_id;
   if found then
     if previous.actor is distinct from auth.uid() or previous.payload->>'channel' is distinct from channel then
-      raise exception 'Sale identifier already used.' using errcode = '42501';
+      if channel <> 'POS' or previous.payload->>'channel' <> 'POS'
+        or coalesce(previous.payload->>'branchId','main-branch') <> branch
+        or previous.payload->'lines' is distinct from sale->'lines'
+        or previous.payload->>'recordedAt' is distinct from sale->>'recordedAt'
+        or previous.payload->>'paymentMethod' is distinct from sale->>'paymentMethod'
+        or previous.payload->>'register' is distinct from sale->>'register'
+        or previous.payload->>'total' is distinct from sale->>'expectedTotal'
+        or coalesce(previous.payload->>'email','') <> '' or coalesce(previous.payload->>'coupon','') <> ''
+        or previous.payload->>'useReward'='true' then
+        raise exception 'Sale identifier already used.' using errcode = '42501';
+      end if;
     end if;
     return previous.payload;
+  end if;
+  if not manikunj_private.retail_branch(catalog,branch) then raise exception 'Unknown branch.'; end if;
+  if channel='POS' and sale ? 'recordedAt' then
+    sold_at := (sale->>'recordedAt')::timestamptz;
+    if sold_at > now()+interval '5 minutes' then raise exception 'Receipt time is ahead of the server.'; end if;
   end if;
   paid_now:=channel='POS';
   earn_rule:=catalog->'club';
@@ -128,26 +145,41 @@ begin
     select id,percent into reward_id,reward_rate from manikunj_private.club_rewards where email=member_email and redeemed_sale is null order by id limit 1 for update;
     if not found then raise exception 'No Discount Club reward is available.'; end if;
   end if;
+  if branch <> 'main-branch' then
+    for line in select value from jsonb_array_elements(sale->'lines') loop
+      path := manikunj_private.stock_path(catalog,line->>'sku');
+      if path is not null then
+        select stock into balance from manikunj_private.branch_inventory b where b.branch_id=branch and b.sku=line->>'sku';
+        catalog := jsonb_set(catalog,path,to_jsonb(coalesce(balance,0)));
+      end if;
+    end loop;
+  end if;
   result:=manikunj_private.club_price(catalog,sale->'lines',sale->>'coupon',member_email,reward_rate);
+  if channel='POS' and sale ? 'expectedTotal' and (sale->>'expectedTotal')::bigint <> (result->>'total')::bigint then
+    raise exception 'Receipt total changed. Review this sale before syncing.';
+  end if;
+  if channel='POS' and sale->>'paymentMethod'='Cash' and sale ? 'cashReceived' and (sale->>'cashReceived')::bigint < (result->>'total')::bigint then raise exception 'Cash received is below the amount due.'; end if;
   for line in select * from jsonb_array_elements(sale->'lines') loop
     path := manikunj_private.stock_path(catalog,line->>'sku');
     delta_qty := -(line->>'quantity')::integer;
     balance := (catalog#>>path)::integer + delta_qty;
     threshold := (catalog#>>array[path[1],path[2],path[3],path[4],'reorder'])::integer;
-    catalog := jsonb_set(catalog,path,to_jsonb(balance));
-    insert into public.retail_movements(sku,delta,reason) values (line->>'sku',delta_qty,channel||' sale');
-    if balance <= threshold then
+    if branch='main-branch' then catalog := jsonb_set(catalog,path,to_jsonb(balance));
+    else update manikunj_private.branch_inventory b set stock=balance where b.branch_id=branch and b.sku=line->>'sku';
+    end if;
+    insert into public.retail_movements(sku,delta,reason,branch_id,actor,created_at) values (line->>'sku',delta_qty,channel||' sale',branch,auth.uid(),sold_at);
+    if balance <= threshold and branch='main-branch' then
       insert into public.retail_work(id,payload)
       select work_id,jsonb_build_object('id',work_id,'kind','Procurement','title','Restock '||(line->>'sku'),
         'notes','Stock reached its reorder point.','owner','','due','','status','Open')
       from (select gen_random_uuid() work_id) ids on conflict do nothing;
     end if;
   end loop;
-  update public.retail_catalog set value=catalog, revision=revision+1 where id;
+  if branch='main-branch' then update public.retail_catalog set value=catalog, revision=revision+1 where id; end if;
   result := (sale - array['clubEmail','clubEarnRule','paid','clubEarned','clubRedeemed']) || result ||
-    jsonb_build_object('createdAt',now(),'state','Synced','paid',paid_now,'clubRedeemed',reward_id is not null,
+    jsonb_build_object('createdAt',sold_at,'state','Synced','paid',paid_now,'clubRedeemed',reward_id is not null,
       'clubEmail',member_email,'clubEarnRule',earn_rule);
-  insert into public.retail_sales(id,actor,payload) values(sale_id,auth.uid(),result);
+  insert into public.retail_sales(id,actor,payload,created_at) values(sale_id,auth.uid(),result,sold_at);
   if reward_id is not null then
     update manikunj_private.club_rewards set redeemed_sale=sale_id where id=reward_id;
   end if;

@@ -19,7 +19,7 @@ export const itemSchema = z.object({
   gst: z.number().int().min(0).max(100), active: z.boolean(),
   departments: departmentList, sample: z.boolean().optional(),
   photos: z.array(photoSchema).max(12),
-  variants: z.array(z.object({ sku: id, size: label, stock: z.number().int().min(0), reorder: z.number().int().min(0) })).min(1).max(100),
+  variants: z.array(z.object({ sku: id, size: label, stock: z.number().int().min(0), reorder: z.number().int().min(0), barcode: z.string().trim().regex(/^[a-zA-Z0-9_-]{1,80}$/).or(z.literal('')).optional() })).min(1).max(100),
 });
 export const slideSchema = z.object({ id, eyebrow: label, title: label, subtitle: label, primary: image,
   secondary: image.or(z.literal('')), media: z.enum(['image','video']), category: id.or(z.literal('')), active: z.boolean(),
@@ -47,6 +47,17 @@ export const catalogSchema = z.object({
   if (lists.some(list => new Set(list.map(entry => entry.id)).size !== list.length) || new Set(sku).size !== sku.length) {
     ctx.addIssue({ code: 'custom', message: 'IDs and SKUs must be unique.' });
   }
+  const stockCodes=new Map<string,string>();
+  for(const variant of catalog.items.flatMap(item=>item.variants)) {
+    for(const code of [variant.sku,variant.barcode].filter(Boolean)) {
+      const key=code!.toLowerCase();
+      if(stockCodes.has(key)&&stockCodes.get(key)!==variant.sku) {
+        ctx.addIssue({code:'custom',path:['items'],message:'SKUs and barcodes cannot identify more than one size.'});
+        break;
+      }
+      stockCodes.set(key,variant.sku);
+    }
+  }
   if (catalog.items.some(item => !catalog.brands.some(brand => brand.id === item.brand) || !catalog.categories.some(category => category.id === item.category))) {
     ctx.addIssue({ code: 'custom', message: 'Each item needs an existing brand and category.' });
   }
@@ -64,10 +75,13 @@ export const catalogSchema = z.object({
   }
 });
 export const lineSchema = z.object({ sku: id, quantity: z.number().int().min(1).max(100) });
+export const paymentMethods = ['Cash','UPI','Card','Other'] as const;
 export const saleSchema = z.object({
   id: z.uuid(), lines: z.array(lineSchema).min(1).max(100), channel: z.enum(['POS', 'Online']),
   customer: z.string().trim().max(160), email: z.email().or(z.literal('')), address: z.string().trim().max(650),
   coupon: z.string().trim().max(40), interstate: z.boolean(), useReward: z.boolean().optional(),
+  branchId: id.optional(), register: label.optional(), paymentMethod: z.enum(paymentMethods).optional(),
+  recordedAt: z.iso.datetime().optional(), cashReceived: money.optional(), expectedTotal: money.optional(),
 }).superRefine((sale, context) => {
   if (sale.channel === 'Online' && (!sale.customer || !sale.email || !sale.address)) {
     context.addIssue({ code: 'custom', message: 'Enter your name, email, and delivery address.' });
