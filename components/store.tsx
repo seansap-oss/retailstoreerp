@@ -10,6 +10,7 @@ type Panel = 'product' | 'bag' | 'checkout' | 'account' | 'brands' | 'filters' |
 type Filters = { brand: string; size: string; condition: string; availability: boolean; limit: boolean };
 const emptyFilters: Filters = { brand: '', size: '', condition: '', availability: false, limit: false };
 const bagKey = 'manikunj.bag';
+const canCheckout = !cloud || process.env.NEXT_PUBLIC_ENABLE_LIVE_CHECKOUT === 'true';
 const note = (error: unknown) => error instanceof Error ? error.message : 'Please try again.';
 
 export default function Store() {
@@ -293,7 +294,8 @@ export default function Store() {
           {bag.map(line => { const item = catalog.items.find(entry => entry.variants.some(option => option.sku === line.sku)); const size = item?.variants.find(entry => entry.sku === line.sku)?.size;
             return <div className="bag-line" key={line.sku}><div><strong>{item?.title ?? line.sku}</strong><p>{size} · {item && rupees(item.price)}</p></div><div className="quantity"><button aria-label="Decrease quantity" onClick={() => changeBag(line.sku,-1)}><Minus size={16}/></button>{line.quantity}<button aria-label="Increase quantity" onClick={() => changeBag(line.sku,1)}><Plus size={16}/></button></div></div>;
           })}
-          {summary()}<Message text={totals.error}/><button className="button lime" disabled={!bag.length || !totals.value} onClick={() => show('checkout')}>Checkout <ArrowRight size={17}/></button>
+          {summary()}<Message text={totals.error}/><button className="button lime" disabled={!bag.length || !totals.value || !canCheckout} onClick={() => show('checkout')}>Checkout <ArrowRight size={17}/></button>
+          {!canCheckout && <p>Online orders open after the store launches.</p>}
         </div> : <form className="stack" onSubmit={async event => {
           event.preventDefault(); const form = new FormData(event.currentTarget); setWorking(true); setMessage('');
           const id = checkoutId || crypto.randomUUID(); setCheckoutId(id);

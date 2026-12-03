@@ -34,7 +34,7 @@ export function AuthForm({create = false}: {create?: boolean}) {
     setSending(true);
     try {
       const credentials = { email: String(fields.get('email')), password: String(fields.get('password')) };
-      const { error, data } = create ? await cloud.auth.signUp(credentials) : await cloud.auth.signInWithPassword(credentials);
+      const { error, data } = create ? await cloud.auth.signUp({...credentials,options:{emailRedirectTo:new URL('/',window.location.origin).href}}) : await cloud.auth.signInWithPassword(credentials);
       setNotice(error?.message ?? (data.session ? 'Signed in.' : 'Check your email to confirm your account.'));
     } catch { setNotice('Could not connect. Try again when online.'); }
     finally { setSending(false); }
@@ -50,6 +50,7 @@ export function Workspace({area, tabs, current, setTab, children, adminOnly = fa
   children: React.ReactNode; adminOnly?: boolean;
 }) {
   const { ready, role, session } = useAccess();
+  const [register, setRegister] = useState(false);
   const allowed = role === 'admin' || (!adminOnly && (role === 'manager' || role === 'staff'));
   return <div className={`workspace ${adminOnly ? 'studio' : ''}`}>
     <Pwa/>
@@ -63,7 +64,10 @@ export function Workspace({area, tabs, current, setTab, children, adminOnly = fa
       {!cloud && <p className="demo-label">Device preview · data stays on this browser</p>}
       {!ready ? <p>Checking access…</p> : !allowed ? <section className="form-card access-card">
         <h1>{session ? 'Access required' : `Sign in to ${area}`}</h1>
-        {session ? <p><Ban size={16}/> Ask your administrator for access to this workspace.</p> : <AuthForm/>}
+        {session ? <p><Ban size={16}/> Ask your administrator for access to this workspace.</p> : <div className="stack">
+          <AuthForm create={register}/>
+          <button className="text-button" onClick={() => setRegister(!register)}>{register ? 'Use an existing account' : 'Create your account'}</button>
+        </div>}
       </section> : children}
     </main>
   </div>;

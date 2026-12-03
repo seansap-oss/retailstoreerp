@@ -37,6 +37,27 @@ create policy "Read own role" on public.retail_roles for select to authenticated
 
 create schema if not exists manikunj_private;
 revoke all on schema manikunj_private from public;
+create table manikunj_private.admin_emails (email text primary key check (email=lower(email)));
+create table manikunj_private.settings (
+  id boolean primary key default true check (id),
+  online_orders boolean not null default false
+);
+insert into manikunj_private.settings (id) values (true);
+
+create or replace function manikunj_private.activate_admin()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.email_confirmed_at is not null
+    and exists(select 1 from manikunj_private.admin_emails where email=lower(new.email)) then
+    insert into public.retail_roles(user_id,role) values(new.id,'admin')
+    on conflict(user_id) do update set role='admin';
+  end if;
+  return new;
+end $$;
+create trigger manikunj_activate_admin
+after insert or update of email_confirmed_at on auth.users
+for each row execute function manikunj_private.activate_admin();
+
 create or replace function public.retail_role()
 returns text language sql stable security invoker set search_path = ''
 as $$ select coalesce((select role from public.retail_roles where user_id = (select auth.uid())), 'customer') $$;
@@ -152,6 +173,9 @@ begin
   if channel is null or channel not in ('POS','Online') or sale_id is null then raise exception 'Invalid sale.'; end if;
   if channel = 'POS' and public.retail_role() not in ('admin','manager','staff') then
     raise exception 'Retail access is required.' using errcode = '42501';
+  end if;
+  if channel = 'Online' and not coalesce((select online_orders from manikunj_private.settings where id),false) then
+    raise exception 'Online orders are not open yet.';
   end if;
   if channel = 'Online' and (length(trim(coalesce(sale->>'customer',''))) not between 1 and 160
     or coalesce(sale->>'email','') not like '%_@_%._%'

@@ -21,6 +21,7 @@ Run `npm test`, `npm run typecheck`, and `npm run build` before shipping. Use th
 4. Create the first staff account in Supabase Authentication, then add its user UUID to `public.retail_roles` with role `admin`. Further accounts can be assigned `manager`, `staff`, or `customer`. Users without a role default to customer.
 5. Set the public project URL and publishable key using [.env.example](.env.example) locally and in Vercel environments. Set `NEXT_PUBLIC_SITE_URL` once the deployment domain is assigned. Configure the Supabase Auth Site URL and redirect URLs to match.
 6. Configure approved GST rates on items and verify pricing, tax treatment, delivery coverage, and fulfilment before accepting orders.
+7. To open online checkout, set `online_orders` to `true` in `manikunj_private.settings` and set `NEXT_PUBLIC_ENABLE_LIVE_CHECKOUT=true` in the production environment, then redeploy. The sample catalog starts with online orders closed.
 
 ## Routes and data
 
