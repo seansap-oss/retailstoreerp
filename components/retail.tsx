@@ -74,10 +74,18 @@ export default function Retail({preview = false}: {preview?:boolean}) {
   useEffect(()=>{
     if(!allowed||!online||!('serviceWorker' in navigator)||process.env.NODE_ENV!=='production')return;
     let active=true;
-    const channel=new MessageChannel();
-    channel.port1.onmessage=event=>{if(active)setOfflineReady(event.data===true);};
-    void navigator.serviceWorker.ready.then(registration=>{if(active)registration.active?.postMessage({type:'prepare-retail'},[channel.port2]);});
-    return()=>{active=false;channel.port1.close();};
+    let channel:MessageChannel|undefined;
+    async function prepareOffline() {
+      const registration=await navigator.serviceWorker.ready;
+      if(!active||!registration.active)return;
+      channel?.port1.close();
+      channel=new MessageChannel();
+      channel.port1.onmessage=event=>{if(active)setOfflineReady(event.data===true);};
+      registration.active.postMessage({type:'prepare-retail'},[channel.port2]);
+    }
+    void prepareOffline();
+    navigator.serviceWorker.addEventListener('controllerchange',prepareOffline);
+    return()=>{active=false;channel?.port1.close();navigator.serviceWorker.removeEventListener('controllerchange',prepareOffline);};
   },[allowed,online]);
   useEffect(() => {
     if (!ready || !allowed || !loaded) return;
@@ -185,7 +193,8 @@ export default function Retail({preview = false}: {preview?:boolean}) {
   }
   function printRecord(record:Sale) {
     setPrint({title:'ManiKunj · '+record.id.slice(0,8).toUpperCase(), lines:[branchName(branchOf(record)),record.register??register,new Date(record.createdAt).toLocaleString('en-IN',{timeZone:indiaZone}),
-      ...record.lines.map(line=>line.sku+' × '+line.quantity),paymentOf(record)+' · '+rupees(record.total),record.state==='Pending'?'Saved locally · awaiting sync':'Paid']});
+      ...record.lines.map(line=>line.sku+' × '+line.quantity),paymentOf(record)+' · '+rupees(record.total),
+      record.state==='Pending'?'Saved locally · awaiting sync':record.state==='Needs review'?'Needs review':record.paid||record.channel==='POS'?'Paid':'Payment pending']});
   }
   const [print,setPrint]=useState<{title:string;lines:string[];barcode?:string}>();
   function printTag(sku:string) {
