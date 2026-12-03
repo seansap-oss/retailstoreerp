@@ -2,8 +2,8 @@
 
 import { ArrowUpRight, CalendarDays, Check, CloudOff, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { adjustStock, flushSales, getMovements, getSales, listWork, placeSale, resolveSale, updateWork, useAccess, useCatalog } from '@/lib/client';
-import { quote, rupees, workSchema, type Sale, type SaleInput, type Work } from '@/lib/model';
+import { adjustStock, clubQuote, clubStatus, confirmPayment, flushSales, getMovements, getSales, listWork, placeSale, resolveSale, updateWork, useAccess, useCatalog } from '@/lib/client';
+import { quote, rupees, workSchema, type ClubStatus, type Sale, type SaleInput, type Work } from '@/lib/model';
 import { Message, Modal, Workspace } from './common';
 
 const tabs = ['Overview','Sales','Inventory','Consignments','Purchasing','Staff','Calendar','Sync queue'] as const;
@@ -31,6 +31,11 @@ export default function Retail() {
   const [lines,setLines] = useState<SaleInput['lines']>([]);
   const [pick,setPick] = useState('');
   const [saleId,setSaleId] = useState('');
+  const [clubEmail,setClubEmail] = useState('');
+  const [saleCoupon,setSaleCoupon] = useState('');
+  const [saleReward,setSaleReward] = useState(false);
+  const [member,setMember] = useState<ClubStatus>();
+  const [checkedPrice,setCheckedPrice] = useState<{key:string;total:number|null;error:string}>();
   const [busy,setBusy] = useState(false);
   const [receipt,setReceipt] = useState<Sale>();
   useEffect(() => {
@@ -73,9 +78,22 @@ export default function Retail() {
   const workKind = tab === 'Purchasing' ? 'Procurement' : tab === 'Staff' ? 'Staff' : tab === 'Consignments' ? 'Consignment' : 'Calendar';
   let estimate = 0;
   try { estimate = quote(catalog,lines).total; } catch {}
+  const requiresQuote = !!saleCoupon.trim() || saleReward;
+  const chargeKey = JSON.stringify({lines,saleCoupon,saleReward,clubEmail});
+  const priced = checkedPrice?.key===chargeKey ? checkedPrice : undefined;
+  useEffect(() => {
+    if (!selling || !online || !requiresQuote || !lines.length) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      void clubQuote(catalog,lines,saleCoupon,saleReward,clubEmail.trim())
+        .then(result=>{if(current) setCheckedPrice({key:chargeKey,total:result.total,error:''});})
+        .catch(error=>{if(current) setCheckedPrice({key:chargeKey,total:null,error:err(error)});});
+    },250);
+    return ()=>{current=false;clearTimeout(timer);};
+  },[selling,online,lines,requiresQuote,saleCoupon,saleReward,clubEmail,chargeKey,catalog]);
 
   function changeTab(next: string) { setTab(next); setStatus(''); setQuery(''); }
-  function startSale() { setLines([]); setPick(''); setReceipt(undefined); setSaleId(crypto.randomUUID()); setMessage(''); setSelling(true); }
+  function startSale() { setLines([]); setPick(''); setReceipt(undefined); setClubEmail(''); setSaleCoupon(''); setSaleReward(false); setMember(undefined); setCheckedPrice(undefined); setSaleId(crypto.randomUUID()); setMessage(''); setSelling(true); }
   function newWork(kind: Work['kind'], title = '', notes = '') {
     setMessage(''); setDraft({ id:crypto.randomUUID(), kind, title, notes, owner:'', due:'', status:'Open' });
   }
@@ -136,8 +154,14 @@ export default function Retail() {
       </table></div>{!movements.length && <p>No stock movements recorded.</p>}</section></div>}
     {(tab === 'Sales' || tab === 'Sync queue') && <section className="form-card stack">
       {tab === 'Sync queue' && <div className="toolbar"><button className="button" disabled={!online} onClick={async () => { await flushSales(actor); setStatus('Sync check finished.'); }}><RefreshCw size={16}/> Sync now</button></div>}
-      <div className="table-wrap"><table><thead><tr><th>Order</th><th>Channel</th><th>Date</th><th>Total</th><th>Status</th>{tab === 'Sync queue' && <th>Actions</th>}</tr></thead><tbody>
+      <div className="table-wrap"><table><thead><tr><th>Order</th><th>Channel</th><th>Date</th><th>Total</th><th>Status</th><th>{tab==='Sales' ? 'Payment' : 'Actions'}</th></tr></thead><tbody>
         {(tab === 'Sales' ? recorded : [...queued,...conflicts]).map(sale => <tr key={sale.id}><td>{sale.id.slice(0,8).toUpperCase()}</td><td>{sale.channel}</td><td>{date(sale.createdAt)}</td><td>{rupees(sale.total)}</td><td>{sale.state}{sale.error && <p>{sale.error}</p>}</td>
+          {tab === 'Sales' && <td>{sale.paid || sale.channel==='POS' ? 'Paid' : canManage ? <button className="text-button" disabled={!online || busy} onClick={async()=>{
+            if (!confirm('Confirm that payment was received for this order?')) return;
+            setBusy(true);
+            try { await confirmPayment(sale.id); setStatus('Payment confirmed.'); }
+            catch(error){setStatus(err(error));} finally {setBusy(false);}
+          }}>Confirm payment</button> : 'Pending'}</td>}
           {tab === 'Sync queue' && <td>{sale.state === 'Needs review' && <div className="toolbar"><button className="text-button" onClick={async () => { await resolveSale(sale.id, false); await flushSales(actor); }}>Retry</button>
             <button className="text-button" onClick={async () => { if (confirm('Discard this unsynced sale from this device?')) await resolveSale(sale.id,true); }}>Discard</button></div>}</td>}</tr>)}
       </tbody></table></div>
@@ -154,16 +178,27 @@ export default function Retail() {
       </tbody></table></div>
     </section>}
     {selling && <Modal title={receipt ? 'Sale recorded' : 'New sale'} onClose={() => setSelling(false)}>
-      {receipt ? <div className="stack"><p>{receipt.id.slice(0,8).toUpperCase()} · {rupees(receipt.total)} · {receipt.state}</p><button className="button lime" onClick={() => setSelling(false)}>Done</button></div> :
+      {receipt ? <div className="stack"><p>{receipt.id.slice(0,8).toUpperCase()} · {rupees(receipt.total)} · {receipt.state}</p>
+        {receipt.clubRedeemed && <p>Discount Club reward used.</p>}{receipt.clubEarned && <p>A Discount Club reward was added for the next purchase.</p>}
+        <button className="button lime" onClick={() => setSelling(false)}>Done</button></div> :
         <form className="stack" onSubmit={async event => {
           event.preventDefault(); setBusy(true); setMessage('');
-          try { setReceipt(await placeSale({id:saleId,lines,channel:'POS',customer:'',email:'',address:'',coupon:'',interstate:false})); }
+          try { setReceipt(await placeSale({id:saleId,lines,channel:'POS',customer:'',email:clubEmail.trim(),address:'',coupon:saleCoupon,interstate:false,useReward:saleReward})); }
           catch (error) { setMessage(err(error)); } finally { setBusy(false); }
         }}>
           <div className="toolbar"><label>SKU<select value={pick} onChange={event => setPick(event.target.value)}><option value="">Choose an item</option>{stock.filter(entry => entry.stock > 0).map(entry => <option value={entry.sku} key={entry.sku}>{entry.title} · {entry.size} · {entry.sku}</option>)}</select></label><button className="button" type="button" disabled={!pick} onClick={() => setLines(current => [...current.filter(entry => entry.sku !== pick),{sku:pick,quantity:(current.find(entry => entry.sku === pick)?.quantity ?? 0)+1}])}>Add</button></div>
           {lines.map(line => <div className="bag-line" key={line.sku}><span>{line.sku} × {line.quantity}</span><button type="button" className="text-button" onClick={() => setLines(current => current.filter(entry => entry.sku !== line.sku))}>Remove</button></div>)}
-          <strong>{rupees(estimate)}</strong><Message text={message}/>
-          <button className="button lime" disabled={!lines.length || busy}>{online ? 'Record cash sale' : 'Queue offline sale'}</button>
+          {catalog.club?.enabled && <div className="stack"><label>Discount Club email (optional)<input type="email" value={clubEmail} onChange={event=>{setClubEmail(event.target.value);setMember(undefined);setSaleReward(false);}}/></label>
+            <button type="button" className="button" disabled={!online || !clubEmail.trim()} onClick={async()=>{
+              setMessage('');
+              try { const status=await clubStatus(clubEmail.trim());setMember(status);if(!status.member)setMessage('This email is not enrolled in Discount Club.'); else if(!status.available)setMessage('No reward is available yet.'); }
+              catch(error){setMessage(err(error));}
+            }}>Check rewards</button>
+            {!!member?.available && <label className="check"><input type="checkbox" disabled={!online} checked={saleReward} onChange={event=>{setSaleReward(event.target.checked);setSaleCoupon('');}}/> Apply {member.percent}% Discount Club reward</label>}
+          </div>}
+          {online && <label>Coupon code<input value={saleCoupon} disabled={saleReward} onChange={event=>setSaleCoupon(event.target.value.toUpperCase())}/></label>}
+          <strong>{requiresQuote ? priced?.total == null ? 'Checking discount…' : rupees(priced.total) : rupees(estimate)}</strong><Message text={message || priced?.error || (!online && requiresQuote ? 'Connect to apply this discount.' : '')}/>
+          <button className="button lime" disabled={!lines.length || busy || (requiresQuote && (!online || priced?.total == null))}>{online ? 'Record cash sale' : 'Queue offline sale'}</button>
         </form>}
     </Modal>}
     {adjusting && <Modal title={`Adjust stock · ${adjusting}`} onClose={() => setAdjusting('')}><form className="stack" onSubmit={async event => {

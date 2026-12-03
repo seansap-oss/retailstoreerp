@@ -1,6 +1,7 @@
 import type { Catalog, Item } from './model';
 import { sampleTickers, storeBrands } from './brand-data';
 import { defaultTickerBackground } from './presentation';
+import { defaultClub, emptySocials, storeBranches } from './store-settings';
 
 const photos = (...names: [string, string][]) => names.map(([file, label]) => ({ src: `/media/${file}.jpg`, label }));
 const variants = (code: string, sizes: string[], counts: number[]) => sizes.map((size, index) => ({
@@ -38,6 +39,8 @@ export const seed: Catalog = {
   ],
   tickers: [{ id: 'visit', text: 'Discover multi-brand fashion in Imphal', active: true },...sampleTickers],
   tickerBackground: defaultTickerBackground,
+  showStock: true,
+  club: defaultClub,
   coupons: [],
-  footer: { address: 'Imphal, Manipur', phone: '', email: '', notice: '' },
+  footer: { address: 'Imphal, Manipur', phone: '', email: '', notice: '', branches: storeBranches, socials: emptySocials },
 };

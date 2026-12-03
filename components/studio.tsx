@@ -6,6 +6,7 @@ import { cloud, getDraft, listLeads, publish, saveDraft, upload, useAccess, useC
 import { catalogSchema, rupees, type Catalog, type Item } from '@/lib/model';
 import { seed } from '@/lib/seed';
 import { defaultTickerBackground, tickerColors } from '@/lib/presentation';
+import StoreSettings from './store-settings';
 import { Message, Workspace } from './common';
 
 const tabs = ['Campaigns','Items','Categories','Brands','Coupons','Customers','Store details'] as const;
@@ -172,7 +173,12 @@ export default function Studio() {
             <div className="ticker-editor-preview" style={tickerColors(draft.tickerBackground)}>{draft.tickers.find(entry => entry.active)?.text ?? 'Announcement preview'}</div>
             <button type="button" className="button" onClick={() => setDraft(current => ({...current,tickerBackground:defaultTickerBackground}))}>Restore lime</button>
           </div>
-          {draft.tickers.map(entry => <div className="stack" key={entry.id}><label>Message<input value={entry.text} onChange={event => change('tickers',{...entry,text:event.target.value})}/></label>
+          {draft.tickers.map(entry => <div className="stack ticker-edit-row" key={entry.id}><label>Message<input value={entry.text} onChange={event => change('tickers',{...entry,text:event.target.value})}/></label>
+            <div className="ticker-editor"><label>Text color<input type="color" value={entry.color ?? tickerColors(draft.tickerBackground).color} onChange={event => change('tickers',{...entry,color:event.target.value})}/></label>
+              <div className="ticker-swatches" aria-label="Suggested text colors">{[['Black','#000000'],['Deep red','#8A1427'],['Navy','#122B62'],['Purple','#39216A'],['Forest','#164329'],['Charcoal','#303037']].map(([name,color]) =>
+                <button key={color} type="button" aria-label={name} aria-pressed={entry.color?.toLowerCase()===color.toLowerCase()} title={name} onClick={() => change('tickers',{...entry,color})} style={{backgroundColor:color}}/>)}</div>
+              <div className="ticker-editor-preview" style={{...tickerColors(draft.tickerBackground),...(entry.color ? {color:entry.color} : {})}}>{entry.text}</div>
+            </div>
             <div className="toolbar"><label className="check"><input type="checkbox" checked={entry.active} onChange={event => change('tickers',{...entry,active:event.target.checked})}/> Show</label>
               <label className="check"><input type="checkbox" checked={!!entry.sample} onChange={event => change('tickers',{...entry,sample:event.target.checked})}/> Sample offer</label>
               <button className="icon" aria-label="Move message earlier" onClick={() => move('tickers',entry.id,-1)}><ArrowUp size={16}/></button>
@@ -213,13 +219,13 @@ export default function Studio() {
         <label>Type<select value={entry.type} onChange={event => change('coupons',{...entry,type:event.target.value as typeof entry.type,value:0})}><option value="percentage">Percentage</option><option value="fixed">Fixed amount</option></select></label>
         <label>{entry.type === 'fixed' ? 'Discount (₹)' : 'Discount (%)'}<input type="number" min="0" max={entry.type === 'percentage' ? 100 : undefined} value={entry.type === 'fixed' ? entry.value/100 : entry.value} onChange={event => change('coupons',{...entry,value:Math.round(Number(event.target.value)*(entry.type === 'fixed' ? 100 : 1))})}/></label>
         <label>Expires (store time)<input type="datetime-local" value={entry.expires.slice(0,16)} onChange={event => change('coupons',{...entry,expires:event.target.value ? event.target.value+'+05:30' : ''})}/></label>
-      </div><div className="toolbar"><label className="check"><input type="checkbox" checked={entry.active} onChange={event => change('coupons',{...entry,active:event.target.checked})}/> Active</label><button className="button danger" onClick={() => remove('coupons',entry.id)}>Delete coupon</button></div></section>)}</div>}
+      </div><div className="toolbar"><label className="check"><input type="checkbox" checked={entry.active} onChange={event => change('coupons',{...entry,active:event.target.checked})}/> Active</label><label className="check"><input type="checkbox" checked={!!entry.membersEarly} onChange={event => change('coupons',{...entry,membersEarly:event.target.checked})}/> Use Discount Club early-access schedule</label><button className="button danger" onClick={() => remove('coupons',entry.id)}>Delete coupon</button></div></section>)}</div>}
     {tab === 'Customers' && <section className="form-card stack"><div className="toolbar"><input aria-label="Search leads" placeholder="Search by name, phone or email" value={leadQuery} onChange={event => setLeadQuery(event.target.value)}/>
       <button className="button" onClick={() => { const content = ['Name,Email,Phone',...leads.map(lead => [lead.name,lead.email,lead.phone].map(csv).join(','))].join('\n'); const url = URL.createObjectURL(new Blob([content],{type:'text/csv'})); const a = document.createElement('a'); a.href=url; a.download='manikunj-leads.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url),1000); }}>Export CSV</button></div>
       <div className="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>WhatsApp</th></tr></thead><tbody>
         {leads.filter(lead => [lead.name,lead.email,lead.phone].join(' ').toLowerCase().includes(leadQuery.toLowerCase())).map(lead => <tr key={lead.id}><td>{lead.name}</td><td><a href={`mailto:${lead.email}?subject=ManiKunj%20offers`}>{lead.email}</a></td><td><a href={`https://wa.me/${lead.phone.replace(/\D/g,'')}?text=See%20what%27s%20new%20at%20ManiKunj`} rel="noreferrer" target="_blank">{lead.phone}</a></td></tr>)}
       </tbody></table></div>{!leads.length && <p>No discount club signups yet.</p>}
     </section>}
-    {tab === 'Store details' && <section className="form-card stack">{(['address','phone','email','notice'] as const).map(field => <label key={field}><span className="capital">{field}</span><input value={draft.footer[field]} onChange={event => setDraft({...draft,footer:{...draft.footer,[field]:event.target.value}})}/></label>)}</section>}
+    {tab === 'Store details' && <StoreSettings draft={draft} setDraft={setDraft}/>}
   </Workspace>;
 }

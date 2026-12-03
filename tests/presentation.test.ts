@@ -16,6 +16,6 @@ test('the ticker maintains legibility on light and dark colors and labels promot
   assert.equal(tickerColors('#000000').color,'#ffffff');
   assert.equal(tickerColors('#ffffff').color,'#000000');
   assert.equal(tickerColors('red').backgroundColor,'#D9FA40');
-  assert.equal(sampleTickers.length,5);
+  assert.equal(sampleTickers.length,10);
   assert.ok(sampleTickers.every(ticker=>ticker.sample));
 });

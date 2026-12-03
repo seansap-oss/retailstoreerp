@@ -17,7 +17,7 @@ Run `npm test`, `npm run typecheck`, and `npm run build` before shipping. Use th
 
 1. Create or select a Supabase project dedicated to ManiKunj.
 2. Run [schema.sql](supabase/schema.sql) once in the Supabase SQL editor. It adds the catalog, roles, sales, stock movements, work queue, customer leads, and upload policies.
-3. Run [seed.sql](supabase/seed.sql) for the sample catalog. Edit or replace those entries in Studio before opening the store for real orders.
+3. Run [seed.sql](supabase/seed.sql) for the sample catalog and [discount-club.sql](supabase/discount-club.sql) for the reward ledger. Existing databases can use [storefront-update.sql](supabase/storefront-update.sql) to add the new storefront settings without replacing inventory. Edit or replace sample entries in Studio before opening the store for real orders.
 4. Create the first staff account in Supabase Authentication, then add its user UUID to `public.retail_roles` with role `admin`. Further accounts can be assigned `manager`, `staff`, or `customer`. Users without a role default to customer.
 5. Set the public project URL and publishable key using [.env.example](.env.example) locally and in Vercel environments. Set `NEXT_PUBLIC_SITE_URL` once the deployment domain is assigned. Configure the Supabase Auth Site URL and redirect URLs to match.
 6. Configure approved GST rates on items and verify pricing, tax treatment, delivery coverage, and fulfilment before accepting orders.
@@ -27,8 +27,11 @@ Run `npm test`, `npm run typecheck`, and `npm run build` before shipping. Use th
 
 - `/` has campaigns, a ticker, brand rail, categories, search, product views, cart, checkout, customer account and lead capture.
 - `/admin` is the role-protected Studio. It publishes campaign, ticker, product, pricing, category, brand, coupon and footer changes using a checked catalog revision.
+- Hold the footer copyright symbol for five seconds to open the Studio sign-in prompt. The direct `/admin` link also uses the verified account and admin role.
+- In Studio, open **Campaigns** for per-message ticker colors and **Store details** for branch addresses, Google Maps links, hours, social icons, product stock visibility, and Discount Club settings.
+- Discount Club members earn one reward per qualifying paid sale. Retail can identify members by their enrolled email when recording a cash sale. Online purchases earn after a manager confirms payment. Existing rewards can be redeemed once, at their original rate. To offer an early Christmas discount, set the coupon's early-access flag, choose both dates in Store details, and publish.
 - `/erp` is the staff workspace for POS, stock, procurement, consignments, staff records, planning and sales exports. For cloud offline POS, IndexedDB keeps a user-scoped queue and the same sale UUID is submitted on retry. Conflicts appear in Sync queue.
-- `/api/catalog`, `/api/sales`, `/api/quote`, `/api/stock`, `/api/work` and `/api/leads` expose the shared backend. Supabase roles, database policies and transaction-level checks enforce access and prevent duplicate sales and overselling.
+- `/api/catalog`, `/api/sales`, `/api/quote`, `/api/stock`, `/api/work`, `/api/leads`, and `/api/club` expose the shared backend. Supabase roles, database policies and transaction-level checks enforce access and prevent duplicate sales, repeated reward redemption, and overselling.
 
 Checkout supports cash on delivery. Bulk campaign sending, card or UPI checkout, and automatic supplier emails require configured service providers. Studio opens individual email and WhatsApp drafts, and approved purchase requests can open a supplier email. Stock movement, sales, and work records use sample data or user-entered data until the project is connected.
 

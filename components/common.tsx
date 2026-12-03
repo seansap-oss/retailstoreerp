@@ -24,7 +24,7 @@ export function Modal({title, children, onClose}: {title: string; children: Reac
     <article><header><h2>{title}</h2><button aria-label="Close" className="icon" onClick={onClose}><X/></button></header>{children}</article>
   </dialog>;
 }
-export function AuthForm({create = false}: {create?: boolean}) {
+export function AuthForm({create = false, onSignedIn}: {create?: boolean; onSignedIn?: () => void}) {
   const [notice, setNotice] = useState('');
   const [sending, setSending] = useState(false);
   return <form className="stack" onSubmit={async event => {
@@ -36,6 +36,7 @@ export function AuthForm({create = false}: {create?: boolean}) {
       const credentials = { email: String(fields.get('email')), password: String(fields.get('password')) };
       const { error, data } = create ? await cloud.auth.signUp({...credentials,options:{emailRedirectTo:new URL('/',window.location.origin).href}}) : await cloud.auth.signInWithPassword(credentials);
       setNotice(error?.message ?? (data.session ? 'Signed in.' : 'Check your email to confirm your account.'));
+      if (!error && data.session) onSignedIn?.();
     } catch { setNotice('Could not connect. Try again when online.'); }
     finally { setSending(false); }
   }}>

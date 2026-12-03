@@ -12,9 +12,14 @@ export function tickerColors(background?: string) {
   return { backgroundColor: color, color: lightness > 0.179 ? '#000000' : '#ffffff' };
 }
 
-export function orderedBrands(brands: Catalog['brands']) {
+export function orderedBrands(brands: Catalog['brands'], recent: string[] = []) {
   const alphabetical = brands.filter(brand => brand.active).sort((a, b) =>
     a.name.localeCompare(b.name, 'en-IN', { sensitivity: 'base' }));
-  const featured = brands.filter(brand => brand.active && brand.featured).slice(0, 5);
+  const byId = new Map(alphabetical.map(brand => [brand.id, brand]));
+  const pinned = brands.filter(brand => brand.active && brand.featured).map(brand => brand.id);
+  const featured = [...new Set([...recent,...pinned])].flatMap(id => {
+    const brand = byId.get(id);
+    return brand ? [brand] : [];
+  }).slice(0,5);
   return { alphabetical, featured, rail: [...featured, ...alphabetical.filter(brand => !featured.some(pick => pick.id === brand.id))] };
 }

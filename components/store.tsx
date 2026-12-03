@@ -1,14 +1,16 @@
 'use client';
 
-import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Grid2X2, House, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Grid2X2, House, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { addLead, bagTotals, cloud, getSales, placeSale, request, useAccess, useCatalog } from '@/lib/client';
-import { leadSchema, rupees, type Item, type Sale, type SaleInput } from '@/lib/model';
+import { addLead, bagTotals, cloud, clubStatus, getSales, placeSale, request, useAccess, useCatalog } from '@/lib/client';
+import { leadSchema, rupees, type ClubStatus, type Item, type Sale, type SaleInput } from '@/lib/model';
 import { orderedBrands, tickerColors } from '@/lib/presentation';
 import { BrandDirectory, BrandMark } from './brand-directory';
 import { AuthForm, Message, Modal, Pwa } from './common';
+import StoreFooter from './store-footer';
+import { defaultClub } from '@/lib/store-settings';
 
-type Panel = 'product' | 'bag' | 'checkout' | 'account' | 'brands' | 'filters' | 'club';
+type Panel = 'product' | 'bag' | 'checkout' | 'account' | 'brands' | 'filters' | 'club' | 'search' | 'studio';
 type Filters = { brand: string; size: string; condition: string; availability: boolean; limit: boolean };
 const emptyFilters: Filters = { brand: '', size: '', condition: '', availability: false, limit: false };
 const bagKey = 'manikunj.bag';
@@ -24,12 +26,15 @@ export default function Store() {
   const [filters, setFilters] = useState(emptyFilters);
   const [slideIndex, setSlide] = useState(0);
   const [panel, setPanel] = useState<Panel>();
-  const [product, setProduct] = useState<Item>();
+  const [productId, setProductId] = useState('');
+  const product = catalog.items.find(item => item.id === productId && item.active);
   const [photo, setPhoto] = useState(0);
   const [variant, setVariant] = useState('');
   const [bag, setBag] = useState<SaleInput['lines']>([]);
   const [bagReady, setBagReady] = useState(false);
   const [coupon, setCoupon] = useState('');
+  const [useReward, setUseReward] = useState(false);
+  const [membership, setMembership] = useState<ClubStatus>();
   const [cloudQuote, setCloudQuote] = useState<{ key: string; value: Pick<Sale,'subtotal'|'discount'|'gst'|'total'> | null; error: string }>();
   const [message, setMessage] = useState('');
   const [working, setWorking] = useState(false);
@@ -38,7 +43,7 @@ export default function Store() {
   const [signUp, setSignUp] = useState(false);
   const [savedAddress, setSavedAddress] = useState('');
   const [checkoutId, setCheckoutId] = useState('');
-  const queryInput = useRef<HTMLInputElement>(null);
+  const [recentBrands, setRecentBrands] = useState<string[]>([]);
   const shop = useRef<HTMLElement>(null);
   const brandsRef = useRef<HTMLDivElement>(null);
   const swipe = useRef<number | null>(null);
@@ -49,15 +54,19 @@ export default function Store() {
 
   useEffect(() => {
     try { setBag(JSON.parse(localStorage.getItem(bagKey) ?? '[]')); } catch {}
+    try {
+      const recent: unknown = JSON.parse(localStorage.getItem('manikunj.recentBrands') ?? '[]');
+      if (Array.isArray(recent)) setRecentBrands(recent.filter((id): id is string => typeof id === 'string').slice(0,5));
+    } catch {}
     setBagReady(true);
     function handleBack() { modalHistory.current = false; setPanel(undefined); }
     window.addEventListener('popstate', handleBack);
     return () => window.removeEventListener('popstate', handleBack);
   }, []);
   useEffect(() => { if (bagReady) localStorage.setItem(bagKey, JSON.stringify(bag)); }, [bag, bagReady]);
-  const quoteKey = JSON.stringify({lines:bag,coupon:coupon.trim()});
+  const quoteKey = JSON.stringify({lines:bag,coupon:coupon.trim(),useReward});
   useEffect(() => {
-    if (!cloud || !coupon.trim() || !bag.length || panel !== 'checkout') return;
+    if (!cloud || (!coupon.trim() && !useReward) || !bag.length || panel !== 'checkout') return;
     const controller = new AbortController();
     const delay = setTimeout(() => {
       void request<Pick<Sale,'subtotal'|'discount'|'gst'|'total'>>('/api/quote',{method:'POST',body:quoteKey,signal:controller.signal})
@@ -65,12 +74,13 @@ export default function Store() {
         .catch(error => { if (!controller.signal.aborted) setCloudQuote({key:quoteKey,value:null,error:note(error)}); });
     },250);
     return () => { clearTimeout(delay); controller.abort(); };
-  },[bag.length,coupon,panel,quoteKey]);
+  },[bag.length,coupon,panel,quoteKey,useReward]);
   useEffect(() => {
-    if (!session) { setSavedAddress(''); setOrders([]); return; }
+    if (!session) { setSavedAddress(''); setOrders([]); setMembership(undefined); return; }
     const user = session.user.id;
     setSavedAddress(localStorage.getItem(`manikunj.address.${user}`) ?? '');
     if (panel === 'account') void getSales(user).then(setOrders).catch(() => setOrders([]));
+    if (panel === 'account' || panel === 'checkout' || panel === 'club') void clubStatus().then(setMembership).catch(() => setMembership(undefined));
   }, [session, panel]);
   useEffect(() => {
     const element = brandsRef.current;
@@ -110,14 +120,21 @@ export default function Store() {
     requestAnimationFrame(() => shop.current?.scrollIntoView({ behavior: 'smooth' }));
   }
   function chooseBrand(brand: string) {
+    rememberBrand(brand);
     setCategory('');
     setQuery('');
     setFilters({ ...emptyFilters, brand });
     if (panel) close();
     goShop();
   }
+  function rememberBrand(brand: string) {
+    const recent = [brand, ...recentBrands.filter(id => id !== brand)].slice(0,5);
+    setRecentBrands(recent);
+    try { localStorage.setItem('manikunj.recentBrands',JSON.stringify(recent)); } catch {}
+  }
   function openProduct(item: Item) {
-    setProduct(item);
+    rememberBrand(item.brand);
+    setProductId(item.id);
     setPhoto(0);
     setVariant(item.variants.find(entry => entry.stock > 0)?.sku ?? '');
     show('product');
@@ -131,7 +148,11 @@ export default function Store() {
     });
   }
 
-  const { alphabetical: activeBrands, featured, rail } = orderedBrands(catalog.brands);
+  const { alphabetical: activeBrands, featured, rail } = orderedBrands(catalog.brands,recentBrands);
+  const club = catalog.club ?? defaultClub;
+  const selectedSize = product?.variants.find(entry => entry.sku === variant);
+  const earlyDate = club.earlyAccess && !Number.isNaN(Date.parse(club.earlyAccess))
+    ? new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'long',timeZone:'Asia/Kolkata'}).format(new Date(club.earlyAccess)) : '';
   const activeCategories = catalog.categories.filter(entry => entry.active);
   const now = Date.now();
   const slides = catalog.slides.filter(slide => slide.active && (!slide.startsAt || Date.parse(slide.startsAt) <= now) && (!slide.endsAt || Date.parse(slide.endsAt) >= now));
@@ -149,8 +170,8 @@ export default function Store() {
         !filters.availability || item.variants.some(entry => entry.stock > 0));
   }).sort((a, b) => sort === 'low' ? a.price - b.price : sort === 'high' ? b.price - a.price : sort === 'clearance' ? Number(b.condition === 'Second Edit') - Number(a.condition === 'Second Edit') : 0);
   const qty = bag.reduce((total, entry) => total + entry.quantity, 0);
-  const totals = cloud && coupon.trim()
-    ? cloudQuote?.key === quoteKey ? cloudQuote : {value:null,error:'Checking coupon…'}
+  const totals = cloud && (coupon.trim() || useReward)
+    ? cloudQuote?.key === quoteKey ? cloudQuote : {value:null,error:'Checking discount…'}
     : bagTotals(catalog, bag, coupon);
   const filterCount = Object.values(filters).filter(Boolean).length;
   const changeSlide = (offset: number) => setSlide(current => (current + offset + slides.length) % slides.length);
@@ -177,21 +198,18 @@ export default function Store() {
     <Pwa/>
     <header className="store-header" id="top">
       <a className="wordmark" href="/" aria-label="ManiKunj home">ManiKunj</a>
-      <nav aria-label="Shop navigation" className="primary-nav">
-        <button className="accent-text" onClick={() => { setFilters(emptyFilters); setCategory(''); setSort('new'); goShop(); }}>New in</button>
-        {activeCategories.slice(0, 2).map(entry => <button key={entry.id} onClick={() => { setCategory(entry.id); goShop(); }}>{entry.name}</button>)}
-        <button onClick={() => show('brands')}>Brands</button><button onClick={() => { setCategory(''); setFilters({...emptyFilters, condition:'Second Edit'}); goShop(); }}>Second Edit</button>
-      </nav>
-      <form className="search" role="search" onSubmit={event => { event.preventDefault(); goShop(); }}>
-        <Search size={19}/><input ref={queryInput} aria-label="Search brands, styles or sizes" placeholder="Search brands, styles or sizes" value={query} onChange={event => setQuery(event.target.value)}/>
-        {query && <button className="icon" type="button" aria-label="Clear search" onClick={() => setQuery('')}><X size={17}/></button>}
-      </form>
-      <button className="header-action" onClick={() => show('account')}><UserRound size={19}/><span>Account</span></button>
-      <button className="header-action" onClick={() => { setConfirmation(undefined); show('bag'); }}><ShoppingBag size={19}/><span>Bag {qty}</span></button>
+      <button className="header-action" aria-label="Profile" onClick={() => show('account')}><UserRound size={21}/></button>
+      <button className="header-action header-bag" aria-label={`Bag · ${qty} items`} onClick={() => { setConfirmation(undefined); show('bag'); }}><ShoppingBag size={21}/>{qty > 0 && <b>{qty}</b>}</button>
     </header>
+    <nav aria-label="Shop navigation" className="primary-nav">
+      <button onClick={() => { setQuery(''); setFilters(emptyFilters); setCategory(''); setSort('new'); goShop(); }}>New in</button>
+      {activeCategories.slice(0, 2).map(entry => <button key={entry.id} onClick={() => { setQuery(''); setFilters(emptyFilters); setCategory(entry.id); goShop(); }}>{entry.name}</button>)}
+      <button onClick={() => show('brands')}>Brands</button>
+      <button className="desktop-search" aria-label="Search" onClick={() => show('search')}><Search size={18}/></button>
+    </nav>
     {tickers.length > 0 && <div className="ticker" style={tickerColors(catalog.tickerBackground)}>
       <div className={motion ? 'ticker-track moving' : 'ticker-track'}>{[0,1].map(copy => <div key={copy} className="ticker-run" aria-hidden={copy ? true : undefined}>
-        {tickers.map(ticker => <span key={ticker.id}>{ticker.sample && <small>Sample offer</small>}{ticker.text}<b aria-hidden="true">✦</b></span>)}
+        {tickers.map(ticker => <span key={ticker.id} style={{color:ticker.color}}>{ticker.sample && <small>Sample offer</small>}{ticker.text}<b aria-hidden="true">✦</b></span>)}
       </div>)}</div>
       <button className="motion-control" aria-label={motion ? 'Pause announcement ticker' : 'Play announcement ticker'} onClick={() => setMotion(!motion)}>{motion ? 'Ⅱ' : '▶'}</button>
     </div>}
@@ -218,17 +236,23 @@ export default function Store() {
       </div>
     </section>}
     {!!activeBrands.length && <section className="brand-rail" aria-label="Shop by brand">
-      <strong>SHOP BY BRAND</strong><div className="brand-scroll" ref={brandsRef} onPointerDown={() => setBrandMotion(false)} onWheel={() => setBrandMotion(false)}>
-        {[0,1].map(copy => <div className="brand-set" key={copy} aria-hidden={copy ? true : undefined}>
+      <div className="brand-rail-actions"><button className="text-button" onClick={() => show('brands')}>All brands <ArrowUpRight size={13}/></button></div>
+      <div className="brand-scroll" ref={brandsRef} onPointerDown={() => setBrandMotion(false)} onWheel={() => setBrandMotion(false)}>
+        {(brandMotion ? [0,1] : [0]).map(copy => <div className="brand-set" key={copy} aria-hidden={copy ? true : undefined}>
           {rail.map(brand => <button key={brand.id} aria-label={brand.name} tabIndex={copy ? -1 : 0} onClick={() => chooseBrand(brand.id)}>
             <BrandMark brand={brand} showLabel={brand.id.endsWith('-innerwear') || brand.name.includes('(Women)')}/>
           </button>)}
         </div>)}
-      </div><button className="text-button" onClick={() => show('brands')}>All brands <ArrowUpRight size={17}/></button>
-      <button className="brand-pause icon" aria-label={brandMotion ? 'Pause brand scroll' : 'Play brand scroll'} onClick={() => setBrandMotion(!brandMotion)}>{brandMotion ? 'Ⅱ' : '▶'}</button>
+      </div>
     </section>}
     <main ref={shop} className="shop" id="shop">
-      <div className="section-title"><h2>Find your fit</h2><p>Pick your cut, your size, your spend.</p></div>
+      <div className="section-title"><div><h2>Find your fit</h2><p>Pick your cut, your size, your spend.</p></div>{!!rail.length &&
+        <button className="brand-pause button" aria-label={brandMotion ? 'Pause brand scroll' : 'Play brand scroll'} onClick={() => {
+          const railElement = brandsRef.current;
+          const width = railElement?.firstElementChild?.getBoundingClientRect().width;
+          if (railElement && width) railElement.scrollLeft %= width;
+          setBrandMotion(!brandMotion);
+        }}>{brandMotion ? 'Ⅱ Pause' : '▶ Play'}</button>}</div>
       <div className="shop-tools">
         <nav className="chips" aria-label="Categories">
           <button className={!category && !filters.limit && !filters.condition ? 'selected' : ''} onClick={() => { setCategory(''); setFilters(emptyFilters); }}>All styles</button>
@@ -246,39 +270,36 @@ export default function Store() {
             <button className="product-image" onClick={() => openProduct(item)} aria-label={`View ${item.title}`}>
               <img loading="lazy" src={item.photos[0].src} alt={`${item.title} · ${item.photos[0].label}`}/>
               {item.photos[1] && <img className="back-photo" loading="lazy" src={item.photos[1].src} alt=""/>}
-              <span className="badge">{item.variants.some(entry => entry.stock) ? `${item.photos.length} views` : 'Out of stock'}</span>
             </button>
-            <div className="product-caption"><button onClick={() => openProduct(item)}>{catalog.brands.find(brand => brand.id === item.brand)?.name} <span>·</span> {item.title}</button><strong>{rupees(item.price)}</strong></div>
-            <p>{item.fit} · {item.color}</p><p>{item.material}</p><p className="sizes">{item.variants.map(entry => entry.size).join(' · ')}</p>
+            <div className="product-caption"><button onClick={() => openProduct(item)}>{item.title}</button><strong>{rupees(item.price)}</strong></div>
+            <p title={item.fit}>{item.fit}</p><p title={item.material}>{item.material}</p><p className="sizes">{item.variants.length > 1 ? `${item.variants[0]?.size}–${item.variants.at(-1)?.size}` : item.variants[0]?.size}</p>
           </article>)}
           {!items.length && <p className="empty">No items match. <button className="text-button" onClick={() => { setCategory(''); setQuery(''); setFilters(emptyFilters); }}>Clear search and filters</button></p>}
         </div>
       </div>
     </main>
-    <footer className="site-footer">
-      <div><a className="wordmark" href="#top">ManiKunj</a><p>{catalog.footer.address}</p>
-        {catalog.footer.email && <a href={`mailto:${catalog.footer.email}`}>{catalog.footer.email}</a>}
-        {catalog.footer.phone && <a href={`tel:${catalog.footer.phone}`}>{catalog.footer.phone}</a>}
-      </div>
-      <nav aria-label="Footer"><button onClick={goShop}>Shop the edit</button><button onClick={() => show('brands')}>All brands</button><button onClick={() => show('club')}>Discount club <ArrowUpRight size={15}/></button></nav>
-      <nav aria-label="Store workspaces"><a href="/admin">Studio</a><a href="/erp">Retail operations</a></nav>
-      <p>© ManiKunj</p>
-    </footer>
+    <StoreFooter catalog={catalog} onStudio={() => show('studio')} onClub={() => show('club')} onShop={goShop} onBrands={() => show('brands')} onSecondEdit={() => {
+      setQuery(''); setCategory(''); setFilters({...emptyFilters,condition:'Second Edit'}); goShop();
+    }}/>
     <nav className="bottom-nav" aria-label="Mobile navigation">
-      {[[House,'Home'],[Grid2X2,'Shop'],[Search,'Search'],[ShoppingBag,'Bag'],[UserRound,'Account']].map(([Icon,label]) => {
+      {[[House,'Home'],[Grid2X2,'Shop'],[Search,'Search'],[ShoppingBag,'Bag']].map(([Icon,label]) => {
         const Glyph = Icon as typeof House;
         return <button key={String(label)} aria-current={view === label ? 'page' : undefined} onClick={() => {
           if (label === 'Home') { setView('Home'); window.scrollTo({ top: 0, behavior: 'smooth' }); }
           if (label === 'Shop') goShop();
-          if (label === 'Search') { setView('Search'); window.scrollTo({ top: 0 }); queryInput.current?.focus(); }
+          if (label === 'Search') { setView('Search'); show('search'); }
           if (label === 'Bag') { setConfirmation(undefined); show('bag'); }
-          if (label === 'Account') show('account');
         }}><span><Glyph size={20}/>{label === 'Bag' && qty > 0 && <b>{qty}</b>}</span>{String(label)}</button>;
       })}
     </nav>
 
+    {panel === 'search' && <Modal title="Search ManiKunj" onClose={close}><form className="stack" role="search" onSubmit={event => {
+      event.preventDefault(); setCategory(''); setFilters(emptyFilters); close(); goShop();
+    }}><label>Search brands, styles or sizes<input autoFocus value={query} placeholder="Try denim or Nike" onChange={event => setQuery(event.target.value)}/></label><button className="button lime">Search <Search size={17}/></button></form></Modal>}
+    {panel === 'studio' && <Modal title="Studio sign-in" onClose={close}><AuthForm onSignedIn={() => location.assign('/admin')}/></Modal>}
+
     {panel === 'filters' && <Modal title="Filters" onClose={close}>{filterFields()}<div className="dialog-actions"><button className="button" onClick={() => setFilters(emptyFilters)}>Clear all</button><button className="button lime" onClick={close}>Show {items.length} results</button></div></Modal>}
-    {panel === 'brands' && <Modal title="All brands" onClose={close}><BrandDirectory alphabetical={activeBrands} featured={featured} onChoose={chooseBrand}/></Modal>}
+    {panel === 'brands' && <Modal title="All brands" onClose={close}><BrandDirectory alphabetical={activeBrands} featured={featured} recent={recentBrands.length > 0} onChoose={chooseBrand}/></Modal>}
     {panel === 'product' && product && <Modal title={product.title} onClose={close}>
       <div className="product-detail">
         <div><img className="detail-image" src={product.photos[photo].src} alt={product.photos[photo].label}/><div className="thumbnails">
@@ -286,8 +307,11 @@ export default function Store() {
         </div></div>
         <div className="stack"><div><p className="eyebrow">{catalog.brands.find(brand => brand.id === product.brand)?.name}</p><h3>{rupees(product.price)}</h3><p>{product.description}</p></div>
           <dl className="specs"><div><dt>Fit</dt><dd>{product.fit}</dd></div><div><dt>Colour</dt><dd>{product.color}</dd></div><div><dt>Material</dt><dd>{product.material}</dd></div><div><dt>Care</dt><dd>{product.care}</dd></div><div><dt>Condition</dt><dd>{product.condition}</dd></div></dl>
-          <label>Size<select value={variant} onChange={event => setVariant(event.target.value)}><option value="">Choose size</option>{product.variants.map(entry => <option key={entry.sku} value={entry.sku} disabled={!entry.stock}>{entry.size}{!entry.stock ? ' · Out of stock' : ''}</option>)}</select></label>
-          <button className="button lime" disabled={!variant} onClick={() => { changeBag(variant, 1); setConfirmation(undefined); show('bag'); }}>Add to bag <ShoppingBag size={17}/></button>
+          <fieldset className="size-picker"><legend>Choose size</legend>{product.variants.map(entry => <button type="button" className={variant===entry.sku ? 'selected' : ''} aria-pressed={variant===entry.sku} key={entry.sku} onClick={() => setVariant(entry.sku)}>{entry.size}</button>)}</fieldset>
+          {(catalog.showStock ?? true) && selectedSize && <p className={`stock-note ${selectedSize.stock <= selectedSize.reorder ? 'stock-low' : ''}`} role="status">
+            {selectedSize.stock === 0 ? `Out of stock · ${selectedSize.size}` : selectedSize.stock <= selectedSize.reorder ? `Low stock · ${selectedSize.stock} left in ${selectedSize.size}` : `In stock · ${selectedSize.size}`}
+          </p>}
+          <button className="button dark" disabled={!selectedSize?.stock} onClick={() => { changeBag(variant, 1); setConfirmation(undefined); show('bag'); }}>Add to bag <ShoppingBag size={17}/></button>
         </div>
       </div>
     </Modal>}
@@ -304,32 +328,36 @@ export default function Store() {
           event.preventDefault(); const form = new FormData(event.currentTarget); setWorking(true); setMessage('');
           const id = checkoutId || crypto.randomUUID(); setCheckoutId(id);
           try {
-            const sale = await placeSale({ id, lines: bag, channel: 'Online', customer: String(form.get('name')), email: String(form.get('email')), address: String(form.get('address')), coupon, interstate: form.get('interstate') === 'yes' });
+            const sale = await placeSale({ id, lines: bag, channel: 'Online', customer: String(form.get('name')), email: String(form.get('email')), address: String(form.get('address')), coupon, interstate: form.get('interstate') === 'yes', useReward });
             if (session && form.get('saveAddress')) localStorage.setItem(`manikunj.address.${session.user.id}`, sale.address);
-            setConfirmation(sale); setBag([]); setCoupon(''); setCheckoutId('');
+            setConfirmation(sale); setBag([]); setCoupon(''); setUseReward(false); setCheckoutId('');
           } catch (error) { setMessage(note(error)); } finally { setWorking(false); }
         }}>
-          <button type="button" className="text-button" onClick={() => { setCoupon(''); show('bag'); }}><ArrowLeft size={16}/> Back to bag</button>
+          <button type="button" className="text-button" onClick={() => { setCoupon(''); setUseReward(false); show('bag'); }}><ArrowLeft size={16}/> Back to bag</button>
           <label>Full name<input name="name" autoComplete="name" required/></label><label>Email<input name="email" type="email" autoComplete="email" defaultValue={session?.user.email} required/></label>
           <label>Delivery address<textarea name="address" defaultValue={savedAddress} autoComplete="street-address" required/></label>
           {session && <label className="check"><input name="saveAddress" type="checkbox"/> Save address on this device</label>}
           <label>Delivery state<select name="interstate"><option value="no">Manipur</option><option value="yes">Another state</option></select></label>
-          <label>Coupon code<input value={coupon} onChange={event => { setCoupon(event.target.value); setCheckoutId(''); }}/></label>
+          <label>Coupon code<input value={coupon} disabled={useReward} onChange={event => { setCoupon(event.target.value); setCheckoutId(''); }}/></label>
+          {club.enabled && !!membership?.available && <label className="check"><input type="checkbox" checked={useReward} onChange={event=>{setUseReward(event.target.checked);setCoupon('');setCheckoutId('');}}/> Apply my {membership.percent}% Discount Club reward</label>}
           <p>Payment: cash on delivery</p>{summary()}<Message text={message || totals.error}/>
           <button className="button lime" disabled={working || !totals.value}>{working ? 'Placing order…' : cloud ? 'Place order' : 'Place preview order'}</button>
         </form>}
     </Modal>}
-    {panel === 'account' && <Modal title="Account" onClose={close}>{session ? <div className="stack"><p>{session.user.email}</p><h3>Order history</h3>
+    {panel === 'account' && <Modal title="Account" onClose={close}>{session ? <div className="stack"><p>{session.user.email}</p>
+      {club.enabled && <><h3>Discount Club</h3>{membership?.member ? <p>{membership.available ? `${membership.available} available · ${membership.percent}% off your next purchase` : 'No reward available yet.'}</p> : <button className="button lime" onClick={() => show('club')}>Join the club</button>}</>}
+      <h3>Order history</h3>
       {orders.filter(order => order.channel === 'Online').map(order => <p key={order.id}>{order.id.slice(0,8).toUpperCase()} · {rupees(order.total)}</p>)}
       {!orders.some(order => order.channel === 'Online') && <p>No orders linked to this account.</p>}
       <button className="button" onClick={() => void cloud?.auth.signOut()}>Sign out</button></div> :
       <><AuthForm create={signUp}/><button className="text-button" onClick={() => setSignUp(!signUp)}>{signUp ? 'Already have an account? Sign in' : 'Create an account'}</button></>}</Modal>}
-    {panel === 'club' && <Modal title="Join the discount club" onClose={close}>
+    {panel === 'club' && <Modal title="Join the Discount Club" onClose={close}>
+      <p className="club-description">Spend {rupees(club.minimum)} on a paid purchase to earn {club.percent}% off your next purchase. Keep using the same email to earn and redeem rewards.{earlyDate && ` Members get early access to configured Christmas offers from ${earlyDate}.`}</p>
       <form className="stack" onSubmit={async event => {
         event.preventDefault(); const form = new FormData(event.currentTarget);
-        try { await addLead(leadSchema.parse({ name: form.get('name'), email: form.get('email'), phone: form.get('phone'), consent: form.get('consent') === 'on' })); setMessage('You’re on the list.'); }
+        try { await addLead(leadSchema.parse({ name: form.get('name'), email: form.get('email'), phone: form.get('phone'), consent: form.get('consent') === 'on' })); setMessage('You’re on the list.'); if (session) void clubStatus().then(setMembership).catch(()=>{}); }
         catch (error) { setMessage(note(error)); }
-      }}><label>Name<input name="name" required/></label><label>Email<input name="email" type="email" required/></label><label>WhatsApp number<input name="phone" type="tel" required/></label><label className="check"><input name="consent" type="checkbox" required/> I agree to receive ManiKunj offers.</label><button className="button lime">Join the club</button><Message text={message}/></form>
+      }}><label>Name<input name="name" required/></label><label>Email<input name="email" type="email" required defaultValue={session?.user.email} readOnly={!!session?.user.email}/></label><label>WhatsApp number<input name="phone" type="tel" required/></label><label className="check"><input name="consent" type="checkbox" required/> I agree to receive ManiKunj offers.</label><button className="button lime">Join the club</button><Message text={message}/></form>
     </Modal>}
   </div>;
 }

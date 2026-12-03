@@ -3,23 +3,26 @@
 import Dexie, { type Table } from 'dexie';
 import { useEffect, useState } from 'react';
 import { createClient, type Session } from '@supabase/supabase-js';
-import { applySale, catalogSchema, quote, saleSchema, type Catalog, type Lead, type Sale, type SaleInput, type Work } from './model';
+import { applySale, catalogSchema, quote, saleSchema, type Catalog, type ClubStatus, type Lead, type Sale, type SaleInput, type Work } from './model';
 import { seed } from './seed';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 export const cloud = url && key ? createClient(url, key) : null;
 type Movement = { id: string; sku: string; delta: number; reason: string; createdAt: string };
+type LocalReward = { id: string; email: string; percent: number; redeemed?: string };
 class RetailDatabase extends Dexie {
   settings!: Table<{ id: string; value: Catalog; revision: number }, string>;
   sales!: Table<Sale & { actor: string }, string>;
   work!: Table<Work, string>;
   leads!: Table<Lead & { id: string; createdAt: string }, string>;
   movements!: Table<Movement, string>;
+  rewards!: Table<LocalReward, string>;
   constructor() {
     super('manikunj-retail');
     this.version(1).stores({ settings: 'id', sales: 'id,actor,state,createdAt', work: 'id,kind', leads: 'id,email,createdAt' });
     this.version(2).stores({ movements: 'id,sku,createdAt' });
+    this.version(3).stores({ rewards: 'id,email' });
   }
 }
 let database: RetailDatabase;
@@ -90,12 +93,16 @@ export function useCatalog(privateView = false) {
     channel?.addEventListener('message', refresh);
     window.addEventListener('manikunj:update', refresh);
     window.addEventListener('online', refresh);
+    const interval = cloud && !privateView ? window.setInterval(() => {
+      if (!document.hidden && navigator.onLine) void refresh();
+    },60_000) : undefined;
     return () => {
       active = false;
       channel?.close();
       listener?.data.subscription.unsubscribe();
       window.removeEventListener('manikunj:update', refresh);
       window.removeEventListener('online', refresh);
+      if (interval !== undefined) window.clearInterval(interval);
     };
   }, [privateView]);
   return state;
@@ -133,16 +140,27 @@ export async function publish(value: Catalog, revision: number) {
 }
 export async function placeSale(input: SaleInput) {
   const sale = saleSchema.parse(input);
+  if (sale.useReward && !navigator.onLine) throw new Error('Connect to redeem a Discount Club reward.');
   if (!cloud) {
-    const saved = await db().transaction('rw', [db().settings, db().sales, db().movements, db().work], async () => {
+    const saved = await db().transaction('rw', [db().settings, db().sales, db().movements, db().work, db().leads, db().rewards], async () => {
       const existing = await db().sales.get(sale.id);
       if (existing) return existing;
       const catalog = await db().settings.get('live');
-      const result = applySale(catalog?.value ?? seed, sale);
+      const source = catalog?.value ?? seed;
+      const email = sale.email.toLowerCase();
+      const member = !!email && !!(await db().leads.get(email))?.consent;
+      const reward = member && sale.useReward ? await db().rewards.where('email').equals(email).filter(entry=>!entry.redeemed).first() : undefined;
+      const price = localClubPricing(source,sale.coupon,!!sale.useReward,reward?.percent);
+      const result = applySale(price.catalog, {...sale,coupon:price.code},member);
+      result.catalog.coupons = source.coupons;
       await db().settings.put({ id: 'live', revision: (catalog?.revision ?? 0) + 1, value: result.catalog });
-      const record: Sale & { actor: string } = { ...result.sale, actor: 'demo',
+      const paid = sale.channel === 'POS';
+      const earned = paid && member && !!source.club?.enabled && result.sale.total >= source.club.minimum;
+      const record: Sale & { actor: string } = { ...result.sale, ...sale, actor: 'demo', paid, clubEarned: earned, clubRedeemed: !!reward,
         state: sale.channel === 'POS' && !navigator.onLine ? 'Pending' : 'Synced' };
       await db().sales.add(record);
+      if(reward) await db().rewards.update(reward.id,{redeemed:sale.id});
+      if(earned && source.club) await db().rewards.add({id:sale.id,email,percent:source.club.percent});
       for (const line of sale.lines) {
         await db().movements.add({ id: crypto.randomUUID(), sku:line.sku, delta:-line.quantity, reason:`${sale.channel} sale`, createdAt:record.createdAt });
         const variant = result.catalog.items.flatMap(item => item.variants).find(entry => entry.sku === line.sku);
@@ -212,6 +230,39 @@ export async function getSales(actor: string) {
   const combined = new Map<string, Sale>(local.map(item => [item.id, item]));
   for (const sale of remote) combined.set(sale.id, sale);
   return [...combined.values()];
+}
+export async function clubStatus(email = ''): Promise<ClubStatus> {
+  if (cloud) return request<ClubStatus>('/api/club'+(email ? '?email='+encodeURIComponent(email) : ''));
+  const member = !!email && !!(await db().leads.get(email.toLowerCase()))?.consent;
+  const rewards = member ? await db().rewards.where('email').equals(email.toLowerCase()).filter(entry=>!entry.redeemed).toArray() : [];
+  return {member,available:rewards.length,percent:rewards[0]?.percent ?? null};
+}
+function localClubPricing(catalog: Catalog, coupon: string, useReward: boolean, percent?: number | null) {
+  if (!useReward) return {catalog,code:coupon};
+  if (!catalog.club?.enabled || !percent) throw new Error('No Discount Club reward is available.');
+  if (coupon.trim()) throw new Error('Use one discount per purchase.');
+  const code = 'mk-club-reward';
+  return {catalog:{...catalog,coupons:[{id:code,code,type:'percentage' as const,value:percent,active:true,expires:''}]},code};
+}
+export async function clubQuote(catalog: Catalog, lines: SaleInput['lines'], coupon: string, useReward: boolean, email = '') {
+  if (cloud) return request<Pick<Sale,'subtotal'|'discount'|'gst'|'total'>>('/api/quote',{method:'POST',body:JSON.stringify({lines,coupon,useReward,email})});
+  const status = await clubStatus(email);
+  const price = localClubPricing(catalog,coupon,useReward,status.percent);
+  return quote(price.catalog,lines,price.code,new Date(),status.member);
+}
+export async function confirmPayment(id: string) {
+  if (cloud) await request('/api/club',{method:'PATCH',body:JSON.stringify({id})});
+  else await db().transaction('rw',[db().settings,db().sales,db().leads,db().rewards],async()=>{
+    const sale=await db().sales.get(id);
+    if (!sale || sale.channel !== 'Online') throw new Error('Online order not found.');
+    if (sale.paid) return;
+    const catalog=(await db().settings.get('live'))?.value ?? seed;
+    const email=sale.email.toLowerCase();
+    const earned=!!catalog.club?.enabled && sale.total>=catalog.club.minimum && !!(await db().leads.get(email))?.consent;
+    if (earned && catalog.club) await db().rewards.add({id:sale.id,email,percent:catalog.club.percent});
+    await db().sales.update(id,{paid:true,clubEarned:earned});
+  });
+  broadcast();
 }
 export async function resolveSale(id: string, discard: boolean) {
   const sale = await db().sales.get(id);

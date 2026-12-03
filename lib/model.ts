@@ -21,13 +21,22 @@ export const itemSchema = z.object({
 export const slideSchema = z.object({ id, eyebrow: label, title: label, subtitle: label, primary: image,
   secondary: image.or(z.literal('')), media: z.enum(['image','video']), category: id.or(z.literal('')), active: z.boolean(),
   startsAt: z.string().max(40), endsAt: z.string().max(40) });
-export const tickerSchema = z.object({ id, text: label, active: z.boolean(), sample: z.boolean().optional() });
-export const couponSchema = z.object({ id, code: label, type: z.enum(['percentage','fixed']), value: money, active: z.boolean(), expires: z.string().max(40) });
+export const tickerSchema = z.object({ id, text: label, active: z.boolean(), sample: z.boolean().optional(), color: hexColor.optional() });
+export const couponSchema = z.object({ id, code: label, type: z.enum(['percentage','fixed']), value: money, active: z.boolean(), expires: z.string().max(40), membersEarly: z.boolean().optional() });
+const httpsLink = z.string().max(1500).refine(value => value === '' || /^https:\/\/[^\s]+$/.test(value), 'Enter an HTTPS link.');
+export const branchSchema = z.object({ id, name: label, address: z.string().max(400), hours: z.string().max(120), mapUrl: httpsLink });
+const optionalDate = z.string().max(40).refine(value => !value || Number.isFinite(Date.parse(value)), 'Enter a valid date.');
+export const clubSchema = z.object({ enabled: z.boolean(), minimum: money, percent: z.number().int().min(1).max(100), earlyAccess: optionalDate, publicAccess: optionalDate })
+  .refine(club => !club.earlyAccess || !club.publicAccess || Date.parse(club.earlyAccess)<Date.parse(club.publicAccess), 'Member access must start before public access.');
 export const catalogSchema = z.object({
   items: z.array(itemSchema).max(2500), brands: z.array(brandSchema).max(500), categories: z.array(categorySchema).max(300),
   slides: z.array(slideSchema).max(100), tickers: z.array(tickerSchema).max(100), coupons: z.array(couponSchema).max(250),
   tickerBackground: hexColor.optional(),
-  footer: z.object({ address: label, email: z.string().max(160), phone: z.string().max(40), notice: z.string().max(500) }),
+  showStock: z.boolean().optional(), club: clubSchema.optional(),
+  footer: z.object({ address: label, email: z.string().max(160), phone: z.string().max(40), notice: z.string().max(500),
+    branches: z.array(branchSchema).max(30).optional(),
+    socials: z.object({ instagram: httpsLink, facebook: httpsLink, youtube: httpsLink }).optional(),
+  }),
 }).superRefine((catalog, ctx) => {
   const lists = [catalog.items, catalog.brands, catalog.categories, catalog.slides, catalog.tickers, catalog.coupons];
   const sku = catalog.items.flatMap(item => item.variants.map(variant => variant.sku));
@@ -40,6 +49,9 @@ export const catalogSchema = z.object({
   if (catalog.coupons.some(coupon => coupon.type === 'percentage' && coupon.value > 100)) {
     ctx.addIssue({ code: 'custom', message: 'Percentage discounts cannot exceed 100%.' });
   }
+  if (catalog.coupons.some(coupon => coupon.active && coupon.membersEarly) && (!catalog.club?.earlyAccess || !catalog.club.publicAccess)) {
+    ctx.addIssue({ code: 'custom', message: 'Set both Discount Club dates before publishing a coupon with early access.' });
+  }
   if (catalog.items.some(item => item.active && item.photos.length === 0)) {
     ctx.addIssue({ code: 'custom', message: 'Visible items require at least one photo.' });
   }
@@ -48,7 +60,7 @@ export const lineSchema = z.object({ sku: id, quantity: z.number().int().min(1).
 export const saleSchema = z.object({
   id: z.uuid(), lines: z.array(lineSchema).min(1).max(100), channel: z.enum(['POS', 'Online']),
   customer: z.string().trim().max(160), email: z.email().or(z.literal('')), address: z.string().trim().max(650),
-  coupon: z.string().trim().max(40), interstate: z.boolean(),
+  coupon: z.string().trim().max(40), interstate: z.boolean(), useReward: z.boolean().optional(),
 }).superRefine((sale, context) => {
   if (sale.channel === 'Online' && (!sale.customer || !sale.email || !sale.address)) {
     context.addIssue({ code: 'custom', message: 'Enter your name, email, and delivery address.' });
@@ -67,11 +79,12 @@ export type Catalog = z.infer<typeof catalogSchema>;
 export type Item = z.infer<typeof itemSchema>;
 export type SaleInput = z.infer<typeof saleSchema>;
 export type Lead = z.infer<typeof leadSchema>;
+export type ClubStatus = { member: boolean; available: number; percent: number | null };
 export type Work = z.infer<typeof workSchema>;
-export type Sale = SaleInput & { createdAt: string; subtotal: number; discount: number; gst: number; total: number; state: 'Synced' | 'Pending' | 'Needs review'; error?: string };
+export type Sale = SaleInput & { createdAt: string; subtotal: number; discount: number; gst: number; total: number; state: 'Synced' | 'Pending' | 'Needs review'; error?: string; paid?: boolean; clubEarned?: boolean; clubRedeemed?: boolean };
 export const rupees = (paise: number) => new Intl.NumberFormat('en-IN', { currency: 'INR', style: 'currency', maximumFractionDigits: paise % 100 ? 2 : 0 }).format(paise / 100);
 
-export function quote(catalog: Catalog, lines: SaleInput['lines'], code = '', now = new Date()) {
+export function quote(catalog: Catalog, lines: SaleInput['lines'], code = '', now = new Date(), member = false) {
   const entries = lines.map(line => {
     const item = catalog.items.find(entry => entry.variants.some(variant => variant.sku === line.sku));
     const variant = item?.variants.find(entry => entry.sku === line.sku);
@@ -84,6 +97,14 @@ export function quote(catalog: Catalog, lines: SaleInput['lines'], code = '', no
   const coupon = code.trim() ? catalog.coupons.find(candidate => candidate.code.toLowerCase() === code.trim().toLowerCase()
     && candidate.active && (!candidate.expires || new Date(candidate.expires) > now)) : undefined;
   if (code.trim() && !coupon) throw new Error('This coupon is invalid or expired.');
+  if (coupon?.membersEarly) {
+    const club = catalog.club;
+    const early = Date.parse(club?.earlyAccess ?? '');
+    const publicAt = Date.parse(club?.publicAccess ?? '');
+    if (!Number.isFinite(publicAt) || (+now < publicAt && (!club?.enabled || !member || !Number.isFinite(early) || +now < early))) {
+      throw new Error('This offer is not open to your account yet.');
+    }
+  }
   const discount = Math.min(subtotal, coupon ? coupon.type === 'percentage' ? Math.round(subtotal * coupon.value / 100) : coupon.value : 0);
   let remainingDiscount = discount;
   let remainingAmount = subtotal;
@@ -96,8 +117,8 @@ export function quote(catalog: Catalog, lines: SaleInput['lines'], code = '', no
   return { entries, subtotal, discount, gst, total: subtotal - discount };
 }
 
-export function applySale(catalog: Catalog, sale: SaleInput) {
-  const result = quote(catalog, sale.lines, sale.coupon);
+export function applySale(catalog: Catalog, sale: SaleInput, member = false) {
+  const result = quote(catalog, sale.lines, sale.coupon, new Date(), member);
   for (const { variant, quantity } of result.entries) {
     if (variant.stock < quantity) throw new Error(`Only ${variant.stock} available for ${variant.sku}.`);
   }

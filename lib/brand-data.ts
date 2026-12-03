@@ -48,9 +48,14 @@ export const storeBrands: Brand[] = [
 ];
 
 export const sampleTickers: Catalog['tickers'] = [
-  {id:'demo-christmas-new-year',text:'🎄 Christmas to New Year • 10% off selected styles',active:true,sample:true},
-  {id:'demo-new-year-fit',text:'✨ New year, new fit • Discover the festive edit',active:true,sample:true},
-  {id:'demo-hot-item',text:'🔥 Hot item • Levi’s Denim Trucker',active:true,sample:true},
-  {id:'demo-louis-philippe',text:'👔 Louis Philippe • 20% off selected styles',active:true,sample:true},
-  {id:'demo-suitcase',text:'🧳 Spend over ₹5,000 and get a suitcase',active:true,sample:true},
+  {id:'demo-christmas-new-year',text:'🎄 Christmas edit · 10% off selected styles',color:'#8A1427',active:true,sample:true},
+  {id:'demo-new-year-fit',text:'✨ New year, new fit',color:'#39216A',active:true,sample:true},
+  {id:'demo-hot-item',text:'🔥 Hot pick · Levi’s Denim Trucker',color:'#771B12',active:true,sample:true},
+  {id:'demo-louis-philippe',text:'👔 Louis Philippe · 20% off select styles',color:'#122B62',active:true,sample:true},
+  {id:'demo-suitcase',text:'🧳 Spend over ₹5,000 and get a suitcase',color:'#164329',active:true,sample:true},
+  {id:'demo-sneakers',text:'👟 Sneaker spotlight · Step into the edit',color:'#303037',active:true,sample:true},
+  {id:'demo-denim',text:'💙 Denim picks · Find your fit',color:'#142B57',active:true,sample:true},
+  {id:'demo-club',text:'🎁 Discount Club · 5% off your next shop after ₹5,000',color:'#262227',active:true,sample:true},
+  {id:'demo-early-access',text:'⏰ Club preview · Christmas offers a day early',color:'#5B226E',active:true,sample:true},
+  {id:'demo-second-edit',text:'♻️ Second Edit · Give great fits another life',color:'#11472E',active:true,sample:true},
 ];

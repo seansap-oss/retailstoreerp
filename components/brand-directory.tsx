@@ -18,7 +18,7 @@ export function BrandMark({brand, showLabel = false}: {brand: Brand; showLabel?:
   </span>;
 }
 
-export function BrandDirectory({alphabetical, featured, onChoose}: {alphabetical: Brand[]; featured: Brand[]; onChoose: Choose}) {
+export function BrandDirectory({alphabetical, featured, recent = false, onChoose}: {alphabetical: Brand[]; featured: Brand[]; recent?: boolean; onChoose: Choose}) {
   const [query, setQuery] = useState('');
   const normalized = query.toLocaleLowerCase('en-IN').trim();
   const pinned = normalized ? [] : featured;
@@ -35,7 +35,7 @@ export function BrandDirectory({alphabetical, featured, onChoose}: {alphabetical
   }
   return <div className="brand-directory">
     <div className="brand-directory-search"><Search size={18}/><input aria-label="Find a brand" placeholder="Find a brand" value={query} onChange={event => setQuery(event.target.value)}/></div>
-    {pinned.length > 0 && <section><h3>Featured brands</h3>{tiles(pinned)}</section>}
+    {pinned.length > 0 && <section><h3>{recent ? 'Recent and featured brands' : 'Featured brands'}</h3>{tiles(pinned)}</section>}
     {!normalized && <nav aria-label="Brand initials" className="brand-initials">{[...letters.keys()].map(letter =>
       <button key={letter} onClick={() => document.getElementById(`brand-initial-${letter}`)?.scrollIntoView({block:'nearest'})}>{letter}</button>)}</nav>}
     {[...letters].map(([letter, brands]) => <section key={letter} id={`brand-initial-${letter}`}>
