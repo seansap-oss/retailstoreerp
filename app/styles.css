@@ -65,9 +65,10 @@ textarea { resize: vertical; }
 .ticker-track.moving { animation: ticker 30s linear infinite; }
 .ticker:hover .moving, .ticker:focus-within .moving { animation-play-state: paused; }
 .ticker-run { display: flex; min-width: 100vw; justify-content: space-around; gap: 45px; padding-inline: 30px; flex-shrink: 0; }
-.ticker-run span { display: inline-flex; gap: 42px; align-items: center; }
-.ticker-run b { color: #4e530d; }
-.motion-control { position: absolute; right: 0; top: 0; min-width: 39px; height: 100%; background: var(--acid); }
+.ticker-run span { display: inline-flex; gap: 10px; align-items: center; min-height: 34px; }
+.ticker-run b { margin-left: 24px; opacity: .7; }
+.ticker-run small { border: 1px solid currentColor; border-radius: 14px; padding: 2px 6px; font-size: 9px; text-transform: uppercase; letter-spacing: .06em; }
+.motion-control { position: absolute; right: 0; top: 0; min-width: 39px; height: 100%; background-color: inherit; }
 @keyframes ticker { to { transform: translateX(-50%); } }
 .site-notice { padding: 8px var(--pad); background: #f6eccd; }
 .hero { display: grid; grid-template-columns: 42% 58%; min-height: clamp(360px,31vw,510px); background: var(--acid); touch-action: pan-y; }
@@ -87,11 +88,27 @@ textarea { resize: vertical; }
 .brand-rail > button { flex-shrink: 0; }
 .brand-scroll { display: flex; flex: 1; overflow-x: auto; scrollbar-width: none; }
 .brand-scroll::-webkit-scrollbar { display: none; }
-.brand-set { display: flex; align-items: center; gap: 12px; min-width: 100%; justify-content: space-around; flex-shrink: 0; }
-.brand-set button,.brand-list button { display: flex; align-items: center; justify-content: center; min-width: max-content; gap: 10px; padding: 9px 14px; min-height: 53px; font-size: 19px; font-weight: 800; }
-.brand-set img,.brand-list img { width: 84px; height: 37px; object-fit: contain; }
-.brand-list { display: flex; flex-wrap: wrap; gap: 10px; }
-.brand-list button { border: 1px solid var(--line); border-radius: 8px; }
+.brand-set { display: flex; align-items: center; gap: clamp(10px,2vw,28px); min-width: 100%; justify-content: flex-start; flex-shrink: 0; padding-inline: 5px; }
+.brand-set button,.brand-list button { display: flex; align-items: center; justify-content: center; min-height: 46px; font-weight: 780; }
+.brand-set button { flex: 0 0 clamp(106px,10vw,149px); min-height: 61px; padding: 5px 8px; }
+.brand-mark { display: grid; place-items: center; gap: 4px; min-width: 0; text-align: center; }
+.brand-logo { display: grid; place-items: center; max-width: 100%; }
+.brand-logo.with-backdrop { padding: 4px 6px; border-radius: 4px; }
+.brand-logo img { width: 115px; height: 32px; object-fit: contain; }
+.brand-mark > span:not(.brand-logo) { font-size: .78rem; overflow-wrap: anywhere; }
+.brand-mark.word-only > span { font-size: .95rem; }
+.brand-directory { display: grid; gap: 17px; }
+.brand-directory h3 { color: var(--ink); margin-bottom: 7px; }
+.brand-directory-search { display: flex; align-items: center; gap: 8px; }
+.brand-list { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,120px),1fr)); gap: 7px; }
+.brand-list button { position: relative; border: 1px solid var(--line); border-radius: 8px; min-height: 70px; padding: 10px 8px; }
+.brand-list button:hover { border-color: #8b982a; }
+.brand-list button > svg { position: absolute; top: 4px; right: 4px; }
+.brand-initials { display: flex; gap: 4px; flex-wrap: wrap; }
+.brand-initials button { border-radius: 5px; background: #eeeee2; min-height: 34px; min-width: 34px; font-weight: 750; }
+.ticker-editor { display: flex; flex-wrap: wrap; gap: 9px; align-items: end; }
+.ticker-editor input[type="color"] { width: 100%; padding: 4px; cursor: pointer; }
+.ticker-editor-preview { flex: 1 0 140px; padding: 10px; border-radius: 6px; font-weight: 750; }
 .brand-pause { padding: 0; min-width: 30px; }
 .shop { padding: 26px var(--pad) 45px; }
 .section-title h2 { font: 700 clamp(35px,4vw,57px)/1.05 Georgia, serif; letter-spacing: -.025em; }
@@ -234,8 +251,9 @@ td > a { text-decoration: underline; }
   .brand-rail { gap: 6px; padding-inline: 9px; }
   .brand-rail strong { display: none; }
   .brand-set { justify-content: flex-start; min-width: max-content; gap: 6px; }
-  .brand-set button { font-size: 16px; padding-inline: 9px; }
-  .brand-set img { width: 64px; height: 28px; }
+  .brand-set button { flex-basis: 88px; padding-inline: 5px; }
+  .brand-set img { width: 74px; height: 28px; }
+  .brand-set .brand-mark > span { font-size: .72rem; }
   .brand-rail > .text-button { font-size: 13px; }
   .brand-rail > .text-button svg { display: none; }
   .shop-tools { justify-content: space-between; }

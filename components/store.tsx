@@ -4,6 +4,8 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, ChevronLeft, ChevronR
 import { useEffect, useRef, useState } from 'react';
 import { addLead, bagTotals, cloud, getSales, placeSale, request, useAccess, useCatalog } from '@/lib/client';
 import { leadSchema, rupees, type Item, type Sale, type SaleInput } from '@/lib/model';
+import { orderedBrands, tickerColors } from '@/lib/presentation';
+import { BrandDirectory, BrandMark } from './brand-directory';
 import { AuthForm, Message, Modal, Pwa } from './common';
 
 type Panel = 'product' | 'bag' | 'checkout' | 'account' | 'brands' | 'filters' | 'club';
@@ -80,7 +82,7 @@ export default function Store() {
     const animate = (now: number) => {
       if (canceled) return;
       if (!element.matches(':hover, :focus-within')) {
-        offset = (offset + Math.min(now - (time || now), 36) * 0.032) % (element.scrollWidth / 2 || 1);
+        offset = (offset + Math.min(now - (time || now), 36) * 0.032) % (element.firstElementChild?.getBoundingClientRect().width || 1);
         element.scrollLeft = offset;
       } else offset = element.scrollLeft;
       time = now;
@@ -108,7 +110,9 @@ export default function Store() {
     requestAnimationFrame(() => shop.current?.scrollIntoView({ behavior: 'smooth' }));
   }
   function chooseBrand(brand: string) {
-    setFilters(current => ({ ...current, brand }));
+    setCategory('');
+    setQuery('');
+    setFilters({ ...emptyFilters, brand });
     if (panel) close();
     goShop();
   }
@@ -127,7 +131,7 @@ export default function Store() {
     });
   }
 
-  const activeBrands = catalog.brands.filter(brand => brand.active);
+  const { alphabetical: activeBrands, featured, rail } = orderedBrands(catalog.brands);
   const activeCategories = catalog.categories.filter(entry => entry.active);
   const now = Date.now();
   const slides = catalog.slides.filter(slide => slide.active && (!slide.startsAt || Date.parse(slide.startsAt) <= now) && (!slide.endsAt || Date.parse(slide.endsAt) >= now));
@@ -185,9 +189,9 @@ export default function Store() {
       <button className="header-action" onClick={() => show('account')}><UserRound size={19}/><span>Account</span></button>
       <button className="header-action" onClick={() => { setConfirmation(undefined); show('bag'); }}><ShoppingBag size={19}/><span>Bag {qty}</span></button>
     </header>
-    {tickers.length > 0 && <div className="ticker">
+    {tickers.length > 0 && <div className="ticker" style={tickerColors(catalog.tickerBackground)}>
       <div className={motion ? 'ticker-track moving' : 'ticker-track'}>{[0,1].map(copy => <div key={copy} className="ticker-run" aria-hidden={copy ? true : undefined}>
-        {tickers.map(ticker => <span key={ticker.id}>{ticker.text}<b aria-hidden="true">✦</b></span>)}
+        {tickers.map(ticker => <span key={ticker.id}>{ticker.sample && <small>Sample offer</small>}{ticker.text}<b aria-hidden="true">✦</b></span>)}
       </div>)}</div>
       <button className="motion-control" aria-label={motion ? 'Pause announcement ticker' : 'Play announcement ticker'} onClick={() => setMotion(!motion)}>{motion ? 'Ⅱ' : '▶'}</button>
     </div>}
@@ -216,8 +220,8 @@ export default function Store() {
     {!!activeBrands.length && <section className="brand-rail" aria-label="Shop by brand">
       <strong>SHOP BY BRAND</strong><div className="brand-scroll" ref={brandsRef} onPointerDown={() => setBrandMotion(false)} onWheel={() => setBrandMotion(false)}>
         {[0,1].map(copy => <div className="brand-set" key={copy} aria-hidden={copy ? true : undefined}>
-          {activeBrands.map(brand => <button key={brand.id} tabIndex={copy ? -1 : 0} onClick={() => chooseBrand(brand.id)}>
-            {brand.logo ? <img src={brand.logo} alt={brand.name}/> : brand.name}
+          {rail.map(brand => <button key={brand.id} aria-label={brand.name} tabIndex={copy ? -1 : 0} onClick={() => chooseBrand(brand.id)}>
+            <BrandMark brand={brand} showLabel={brand.id.endsWith('-innerwear') || brand.name.includes('(Women)')}/>
           </button>)}
         </div>)}
       </div><button className="text-button" onClick={() => show('brands')}>All brands <ArrowUpRight size={17}/></button>
@@ -274,7 +278,7 @@ export default function Store() {
     </nav>
 
     {panel === 'filters' && <Modal title="Filters" onClose={close}>{filterFields()}<div className="dialog-actions"><button className="button" onClick={() => setFilters(emptyFilters)}>Clear all</button><button className="button lime" onClick={close}>Show {items.length} results</button></div></Modal>}
-    {panel === 'brands' && <Modal title="All brands" onClose={close}><div className="brand-list">{activeBrands.map(brand => <button key={brand.id} onClick={() => chooseBrand(brand.id)}>{brand.logo ? <img src={brand.logo} alt={brand.name}/> : brand.name}<ArrowUpRight size={17}/></button>)}</div></Modal>}
+    {panel === 'brands' && <Modal title="All brands" onClose={close}><BrandDirectory alphabetical={activeBrands} featured={featured} onChoose={chooseBrand}/></Modal>}
     {panel === 'product' && product && <Modal title={product.title} onClose={close}>
       <div className="product-detail">
         <div><img className="detail-image" src={product.photos[photo].src} alt={product.photos[photo].label}/><div className="thumbnails">

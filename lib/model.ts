@@ -6,7 +6,11 @@ const image = z.string().max(2_800_000).refine(value => /^\/(?!\/)[^\\\s]+$/.tes
 const money = z.number().int().min(0).max(100_000_000);
 export const photoSchema = z.object({ src: image, label });
 export const categorySchema = z.object({ id, name: label, description: z.string().max(500), active: z.boolean() });
-export const brandSchema = z.object({ id, name: label, logo: image.or(z.literal('')) , active: z.boolean() });
+const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i, 'Enter a six-digit hex color.');
+export const brandSchema = z.object({
+  id, name: label, logo: image.or(z.literal('')), active: z.boolean(),
+  featured: z.boolean().optional(), color: hexColor.optional(), logoBackground: hexColor.optional(),
+});
 export const itemSchema = z.object({
   id, title: label, brand: id, category: id, color: label, fit: label, material: label, care: label,
   description: z.string().max(1200), condition: z.enum(['New', 'Second Edit']), price: money,
@@ -17,11 +21,12 @@ export const itemSchema = z.object({
 export const slideSchema = z.object({ id, eyebrow: label, title: label, subtitle: label, primary: image,
   secondary: image.or(z.literal('')), media: z.enum(['image','video']), category: id.or(z.literal('')), active: z.boolean(),
   startsAt: z.string().max(40), endsAt: z.string().max(40) });
-export const tickerSchema = z.object({ id, text: label, active: z.boolean() });
+export const tickerSchema = z.object({ id, text: label, active: z.boolean(), sample: z.boolean().optional() });
 export const couponSchema = z.object({ id, code: label, type: z.enum(['percentage','fixed']), value: money, active: z.boolean(), expires: z.string().max(40) });
 export const catalogSchema = z.object({
   items: z.array(itemSchema).max(2500), brands: z.array(brandSchema).max(500), categories: z.array(categorySchema).max(300),
   slides: z.array(slideSchema).max(100), tickers: z.array(tickerSchema).max(100), coupons: z.array(couponSchema).max(250),
+  tickerBackground: hexColor.optional(),
   footer: z.object({ address: label, email: z.string().max(160), phone: z.string().max(40), notice: z.string().max(500) }),
 }).superRefine((catalog, ctx) => {
   const lists = [catalog.items, catalog.brands, catalog.categories, catalog.slides, catalog.tickers, catalog.coupons];

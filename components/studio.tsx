@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { cloud, getDraft, listLeads, publish, saveDraft, upload, useAccess, useCatalog } from '@/lib/client';
 import { catalogSchema, rupees, type Catalog, type Item } from '@/lib/model';
 import { seed } from '@/lib/seed';
+import { defaultTickerBackground, tickerColors } from '@/lib/presentation';
 import { Message, Workspace } from './common';
 
 const tabs = ['Campaigns','Items','Categories','Brands','Coupons','Customers','Store details'] as const;
@@ -167,8 +168,13 @@ export default function Studio() {
           <label className="check"><input type="checkbox" checked={slide.active} onChange={event => change('slides',{...slide,active:event.target.checked})}/> Include in the live rotation</label>
         </section>}
         <section className="form-card stack"><h2>Announcement ticker</h2>
+          <div className="ticker-editor"><label>Background color<input type="color" value={tickerColors(draft.tickerBackground).backgroundColor} onChange={event => setDraft(current => ({...current,tickerBackground:event.target.value}))}/></label>
+            <div className="ticker-editor-preview" style={tickerColors(draft.tickerBackground)}>{draft.tickers.find(entry => entry.active)?.text ?? 'Announcement preview'}</div>
+            <button type="button" className="button" onClick={() => setDraft(current => ({...current,tickerBackground:defaultTickerBackground}))}>Restore lime</button>
+          </div>
           {draft.tickers.map(entry => <div className="stack" key={entry.id}><label>Message<input value={entry.text} onChange={event => change('tickers',{...entry,text:event.target.value})}/></label>
             <div className="toolbar"><label className="check"><input type="checkbox" checked={entry.active} onChange={event => change('tickers',{...entry,active:event.target.checked})}/> Show</label>
+              <label className="check"><input type="checkbox" checked={!!entry.sample} onChange={event => change('tickers',{...entry,sample:event.target.checked})}/> Sample offer</label>
               <button className="icon" aria-label="Move message earlier" onClick={() => move('tickers',entry.id,-1)}><ArrowUp size={16}/></button>
               <button className="icon" aria-label="Move message later" onClick={() => move('tickers',entry.id,1)}><ArrowDown size={16}/></button>
               <button className="icon" aria-label="Delete message" onClick={() => remove('tickers',entry.id)}><Trash2 size={16}/></button></div></div>)}
@@ -189,7 +195,9 @@ export default function Studio() {
         const key = 'logo' in entry ? 'brands' as const : 'categories' as const;
         return <section className="form-card stack" key={entry.id}>
           <label>Name<input value={entry.name} onChange={event => change(key,{...entry,name:event.target.value})}/></label>
-          {'logo' in entry ? media('Official brand mark',entry.logo,logo => change('brands',{...entry,logo})) :
+          {'logo' in entry ? <>{media('Official brand mark',entry.logo,logo => change('brands',{...entry,logo}))}
+            <div className="form-grid"><label>Brand label color<input type="color" value={entry.color ?? '#17171c'} onChange={event => change('brands',{...entry,color:event.target.value})}/></label>
+              <label className="check"><input type="checkbox" checked={!!entry.featured} disabled={!entry.featured && draft.brands.filter(brand => brand.featured).length >= 5} onChange={event => change('brands',{...entry,featured:event.target.checked})}/> Feature at the start of the rail</label></div></> :
             <label>Description<input value={entry.description} onChange={event => change('categories',{...entry,description:event.target.value})}/></label>}
           <div className="toolbar"><label className="check"><input type="checkbox" checked={entry.active} onChange={event => change(key,{...entry,active:event.target.checked})}/> Visible</label>
             <button className="icon" aria-label="Move earlier" onClick={() => move(key,entry.id,-1)}><ArrowUp size={16}/></button>

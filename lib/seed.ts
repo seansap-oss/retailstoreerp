@@ -1,4 +1,6 @@
 import type { Catalog, Item } from './model';
+import { sampleTickers, storeBrands } from './brand-data';
+import { defaultTickerBackground } from './presentation';
 
 const photos = (...names: [string, string][]) => names.map(([file, label]) => ({ src: `/media/${file}.jpg`, label }));
 const variants = (code: string, sizes: string[], counts: number[]) => sizes.map((size, index) => ({
@@ -29,17 +31,13 @@ export const seed: Catalog = {
     { id: 'footwear', name: 'Footwear', description: 'Sneakers and more', active: true },
     { id: 'denim', name: 'Denim', description: 'Find your cut', active: true },
   ],
-  brands: [
-    { id: 'levis', name: "Levi's", logo: '/media/levis.png', active: true },
-    { id: 'nike', name: 'Nike', logo: '/media/nike.png', active: true },
-    { id: 'crocs', name: 'Crocs', logo: '', active: true },
-    { id: 'louis-philippe', name: 'Louis Philippe', logo: '', active: true },
-  ],
+  brands: storeBrands,
   slides: [
     { id: 'manikunj-edit', eyebrow: 'THE MANIKUNJ EDIT', title: 'Good finds.\nNo dress code.', subtitle: 'Fresh drops. Second finds. Fits under ₹2,000.', primary: '/media/cover.jpg', secondary: '/media/street.jpg', category: '', media: 'image', active: true, startsAt: '', endsAt: '' },
     { id: 'denim-edit', eyebrow: 'THE DENIM EDIT', title: 'Find your cut.', subtitle: 'Classic blue, slim fits and layers you can wear on repeat.', primary: '/media/j-style.jpg', secondary: '/media/d-detail.jpg', category: 'denim', media: 'image', active: true, startsAt: '', endsAt: '' },
   ],
-  tickers: [{ id: 'visit', text: 'Discover multi-brand fashion in Imphal', active: true }],
+  tickers: [{ id: 'visit', text: 'Discover multi-brand fashion in Imphal', active: true },...sampleTickers],
+  tickerBackground: defaultTickerBackground,
   coupons: [],
   footer: { address: 'Imphal, Manipur', phone: '', email: '', notice: '' },
 };
