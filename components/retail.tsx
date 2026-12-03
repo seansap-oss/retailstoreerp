@@ -115,7 +115,7 @@ export default function Retail() {
     </div>}
     {tab === 'Overview' && <div className="stack"><div className="overview-grid">
       <article className="form-card chart-card">
-        <div className="chart-heading"><div><p>Recorded sales</p><h2>{rupees(total)}</h2></div><div><strong>{recorded.length} transactions</strong><p>Includes {queued.length} offline sales</p></div></div>
+        <div className="chart-heading"><div><p>Recorded sales</p><h2>{rupees(total)}</h2></div><div><strong>{recorded.length} {recorded.length === 1 ? 'transaction' : 'transactions'}</strong><p>Includes {queued.length} offline {queued.length === 1 ? 'sale' : 'sales'}</p></div></div>
         <svg viewBox="0 0 680 260" role="img" aria-label={`Sales over ${days} days, total ${rupees(total)}`}>
           {[46,106,166,226].map(line => <line key={line} x1="24" x2="656" y1={line} y2={line} stroke="#e3e5d8"/>)}
           <polygon points={`24,226 ${points} ${x(series.length-1)},226`} fill="#ebf5b4"/><polyline points={points} fill="none" stroke="#232329" strokeWidth="3"/>
